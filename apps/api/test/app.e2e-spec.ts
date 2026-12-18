@@ -33,18 +33,35 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/').expect(404);
   });
 
-  it('an unknown route returns the standard error shape', () => {
-    return request(app.getHttpServer())
+  it('an unknown route returns the standard error shape', async () => {
+    const res = await request(app.getHttpServer())
       .get('/api/v1/does-not-exist')
-      .expect(404)
-      .expect({
-        error: {
-          statusCode: 404,
-          code: 'NOT_FOUND',
-          message: 'Cannot GET /api/v1/does-not-exist',
-          details: [],
-        },
-      });
+      .expect(404);
+
+    expect(res.body).toEqual({
+      error: {
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Cannot GET /api/v1/does-not-exist',
+        details: [],
+        requestId: expect.any(String),
+      },
+    });
+  });
+
+  it('returns a generated X-Request-Id on every response', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/status');
+
+    expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('reuses the caller X-Request-Id and puts it in the error body', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/does-not-exist')
+      .set('X-Request-Id', 'trace-from-client');
+
+    expect(res.headers['x-request-id']).toBe('trace-from-client');
+    expect(res.body.error.requestId).toBe('trace-from-client');
   });
 
   afterEach(async () => {

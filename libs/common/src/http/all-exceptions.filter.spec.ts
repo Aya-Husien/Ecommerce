@@ -11,7 +11,10 @@ import { AppException } from './app.exception.js';
 describe('AllExceptionsFilter', () => {
   const response = {};
   const host = {
-    switchToHttp: () => ({ getResponse: () => response }),
+    switchToHttp: () => ({
+      getRequest: () => ({ id: 'req-123' }),
+      getResponse: () => response,
+    }),
   } as unknown as ArgumentsHost;
   let reply: ReturnType<typeof vi.fn>;
   let filter: AllExceptionsFilter;
@@ -34,6 +37,7 @@ describe('AllExceptionsFilter', () => {
           code: 'NOT_FOUND',
           message: 'Product not found',
           details: [],
+          requestId: 'req-123',
         },
       },
       404,
@@ -58,6 +62,7 @@ describe('AllExceptionsFilter', () => {
           code: 'EMAIL_TAKEN',
           message: 'Email is already registered',
           details: [{ field: 'email', message: 'already used' }],
+          requestId: 'req-123',
         },
       },
       409,
@@ -79,6 +84,7 @@ describe('AllExceptionsFilter', () => {
           code: 'INTERNAL_SERVER_ERROR',
           message: 'An unexpected error occurred',
           details: [],
+          requestId: 'req-123',
         },
       },
       500,

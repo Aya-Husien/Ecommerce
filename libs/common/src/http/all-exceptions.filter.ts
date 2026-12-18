@@ -18,7 +18,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const { httpAdapter } = this.httpAdapterHost;
-    const response: unknown = host.switchToHttp().getResponse();
+    const ctx = host.switchToHttp();
+    const request = ctx.getRequest<{ id?: unknown }>();
+    const response: unknown = ctx.getResponse();
 
     const status =
       exception instanceof HttpException
@@ -32,6 +34,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     const body = this.toErrorResponse(exception, status);
+    if (typeof request.id === 'string') {
+      body.error.requestId = request.id;
+    }
     httpAdapter.reply(response, body, status);
   }
 

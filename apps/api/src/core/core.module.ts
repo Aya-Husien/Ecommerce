@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { LoggerModule } from 'nestjs-pino';
+import { buildLoggerOptions } from '@app/common';
 import appConfig from './config/app.config.js';
 import databaseConfig from './config/database.config.js';
 import { envValidationSchema } from './config/env.validation.js';
@@ -13,6 +15,15 @@ import { buildTypeOrmOptions } from './database/typeorm.options.js';
       cache: true,
       load: [appConfig, databaseConfig],
       validationSchema: envValidationSchema,
+    }),
+    LoggerModule.forRootAsync({
+      inject: [appConfig.KEY],
+      useFactory: (app: ConfigType<typeof appConfig>) =>
+        buildLoggerOptions({
+          service: 'api',
+          level: app.logLevel,
+          pretty: app.nodeEnv === 'development',
+        }),
     }),
     TypeOrmModule.forRootAsync({
       inject: [databaseConfig.KEY],
