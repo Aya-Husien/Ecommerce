@@ -3,6 +3,12 @@ import {
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import {
+  AllExceptionsFilter,
+  ResponseEnvelopeInterceptor,
+  validationExceptionFactory,
+} from '@app/common';
 
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix('api');
@@ -17,6 +23,10 @@ export function configureApp(app: INestApplication): void {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: validationExceptionFactory,
     }),
   );
+
+  app.useGlobalFilters(new AllExceptionsFilter(app.get(HttpAdapterHost)));
+  app.useGlobalInterceptors(new ResponseEnvelopeInterceptor());
 }

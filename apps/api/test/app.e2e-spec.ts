@@ -18,11 +18,11 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('GET /api/v1 returns Hello World!', () => {
+  it('GET /api/v1 wraps the result in data', () => {
     return request(app.getHttpServer())
       .get('/api/v1')
       .expect(200)
-      .expect('Hello World!');
+      .expect({ data: 'Hello World!' });
   });
 
   it('GET /api/v1/status returns the status', () => {
@@ -31,6 +31,20 @@ describe('AppController (e2e)', () => {
 
   it('GET / without the prefix returns 404', () => {
     return request(app.getHttpServer()).get('/').expect(404);
+  });
+
+  it('an unknown route returns the standard error shape', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/does-not-exist')
+      .expect(404)
+      .expect({
+        error: {
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Cannot GET /api/v1/does-not-exist',
+          details: [],
+        },
+      });
   });
 
   afterEach(async () => {
