@@ -8,16 +8,25 @@ export interface LoggerSettings {
   pretty: boolean;
 }
 
+export const SENSITIVE_KEYS = [
+  'password',
+  'newPassword',
+  'token',
+  'accessToken',
+  'refreshToken',
+];
+
+// A pino path matches one exact depth, and `*` stands for exactly one level,
+// so every key is listed at depth 0 (`password`), 1 (`*.password`) and 2
+// (`*.*.password`).
 export const REDACTED_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'res.headers["set-cookie"]',
-  '*.password',
-  '*.newPassword',
-  '*.token',
-  '*.accessToken',
-  '*.refreshToken',
+  ...SENSITIVE_KEYS.flatMap((key) => [key, `*.${key}`, `*.*.${key}`]),
 ];
+
+export const REDACT_OPTIONS = { paths: REDACTED_PATHS, censor: '[REDACTED]' };
 
 export function buildLoggerOptions(settings: LoggerSettings): Params {
   return {
@@ -43,7 +52,7 @@ export function buildLoggerOptions(settings: LoggerSettings): Params {
         if (res.statusCode >= 400) return 'warn';
         return 'info';
       },
-      redact: { paths: REDACTED_PATHS, censor: '[REDACTED]' },
+      redact: REDACT_OPTIONS,
       transport: settings.pretty
         ? { target: 'pino-pretty', options: { singleLine: true } }
         : undefined,
