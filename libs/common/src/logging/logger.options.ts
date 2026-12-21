@@ -28,6 +28,21 @@ export const REDACTED_PATHS = [
 
 export const REDACT_OPTIONS = { paths: REDACTED_PATHS, censor: '[REDACTED]' };
 
+// Docker, Nginx and Prometheus call the health checks every few seconds.
+const HEALTH_CHECK_PATH = /^\/(?:api\/)?health(?:[/?]|$)/;
+
+export function requestLogLevel(
+  url: string | undefined,
+  statusCode: number,
+  error?: Error,
+): 'silent' | 'info' | 'warn' | 'error' {
+  if (error || statusCode >= 500) return 'error';
+  if (statusCode >= 400) return 'warn';
+  // A passing health check is noise; a failing one is still logged above.
+  if (url !== undefined && HEALTH_CHECK_PATH.test(url)) return 'silent';
+  return 'info';
+}
+
 export function buildLoggerOptions(settings: LoggerSettings): Params {
   return {
     pinoHttp: {
@@ -47,11 +62,8 @@ export function buildLoggerOptions(settings: LoggerSettings): Params {
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },
-      customLogLevel: (_req, res, error) => {
-        if (error || res.statusCode >= 500) return 'error';
-        if (res.statusCode >= 400) return 'warn';
-        return 'info';
-      },
+      customLogLevel: (req, res, error) =>
+        requestLogLevel(req.url, res.statusCode, error),
       redact: REDACT_OPTIONS,
       transport: settings.pretty
         ? { target: 'pino-pretty', options: { singleLine: true } }

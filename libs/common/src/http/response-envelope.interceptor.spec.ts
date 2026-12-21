@@ -1,17 +1,36 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of } from 'rxjs';
 import { PaginatedResult } from './paginated-result.js';
 import { ResponseEnvelopeInterceptor } from './response-envelope.interceptor.js';
+import { SkipEnvelope } from './skip-envelope.decorator.js';
+
+class WrappedController {
+  handler() {}
+}
+
+@SkipEnvelope()
+class SkippedController {
+  handler() {}
+}
 
 describe('ResponseEnvelopeInterceptor', () => {
-  const interceptor = new ResponseEnvelopeInterceptor();
-  const httpContext = {
-    getType: () => 'http',
-  } as unknown as ExecutionContext;
+  const interceptor = new ResponseEnvelopeInterceptor(new Reflector());
 
-  function run(result: unknown): Promise<unknown> {
+  function httpContext(controller: new () => { handler(): void }) {
+    return {
+      getType: () => 'http',
+      getHandler: () => controller.prototype.handler,
+      getClass: () => controller,
+    } as unknown as ExecutionContext;
+  }
+
+  function run(
+    result: unknown,
+    controller: new () => { handler(): void } = WrappedController,
+  ): Promise<unknown> {
     const next: CallHandler = { handle: () => of(result) };
-    return lastValueFrom(interceptor.intercept(httpContext, next));
+    return lastValueFrom(interceptor.intercept(httpContext(controller), next));
   }
 
   it('wraps a value in data', async () => {
@@ -28,6 +47,12 @@ describe('ResponseEnvelopeInterceptor', () => {
     await expect(run(page)).resolves.toEqual({
       data: [{ id: 1 }],
       meta: { page: 2, limit: 20, total: 45, totalPages: 3 },
+    });
+  });
+
+  it('leaves the result as it is when the controller uses @SkipEnvelope()', async () => {
+    await expect(run({ status: 'ok' }, SkippedController)).resolves.toEqual({
+      status: 'ok',
     });
   });
 });

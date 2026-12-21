@@ -1,5 +1,9 @@
 import { pino } from 'pino';
-import { REDACT_OPTIONS, SENSITIVE_KEYS } from './logger.options.js';
+import {
+  REDACT_OPTIONS,
+  requestLogLevel,
+  SENSITIVE_KEYS,
+} from './logger.options.js';
 
 function createCapturingLogger() {
   const lines: string[] = [];
@@ -53,5 +57,25 @@ describe('log redaction', () => {
     logger.info({ user: { email: 'aya@example.com', password: SECRET } });
 
     expect(output()).toContain('aya@example.com');
+  });
+});
+
+describe('requestLogLevel', () => {
+  it.each([
+    ['/api/v1/products', 200, 'info'],
+    ['/api/v1/products', 404, 'warn'],
+    ['/api/v1/orders', 500, 'error'],
+    ['/api/health/live', 200, 'silent'],
+    ['/api/health/ready', 200, 'silent'],
+    ['/api/health/ready', 503, 'error'],
+    ['/api/v1/healthy-snacks', 200, 'info'],
+  ])('%s with %i is logged as %s', (url, status, level) => {
+    expect(requestLogLevel(url, status)).toBe(level);
+  });
+
+  it('logs an error even when the status is 200', () => {
+    expect(requestLogLevel('/api/v1/products', 200, new Error('x'))).toBe(
+      'error',
+    );
   });
 });
