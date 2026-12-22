@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The checks only read the code, so the job token gets nothing more.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Lint, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: E2E tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Throwaway values for the temporary database below, not secrets.
+    env:
+      NODE_ENV: test
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USERNAME: ci
+      DB_PASSWORD: ci
+      DB_NAME: ci
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run migration:run
+      - run: npm run test:e2e
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: ecommerce
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create .env from the example
+        run: cp .env.example .env
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the images
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: docker-compose.yml
+          targets: api,migrate
+          load: true
+          # The api build runs every shared stage, so its cache serves both.
+          set: |
+            api.tags=ecommerce-api
+            migrate.tags=ecommerce-migrate
+            *.cache-from=type=gha
+            api.cache-to=type=gha,mode=max
+      - name: Start everything and wait until it is healthy
+        run: docker compose up -d --no-build --wait --wait-timeout 120 api
+      - name: Check readiness from outside the container
+        run: curl --fail --include http://localhost:3000/api/health/ready
+      - name: Show the logs if something failed
+        if: failure()
+        run: docker compose logs
