@@ -1,3 +1,15 @@
+# Inside the Compose network the database is `postgres:5432`. DB_HOST and
+# DB_PORT in .env are for connecting from the host machine.
+x-app-environment: &app-environment
+  NODE_ENV: production
+  PORT: 3000
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_USERNAME: ${DB_USERNAME}
+  DB_PASSWORD: ${DB_PASSWORD}
+  DB_NAME: ${DB_NAME}
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -15,6 +27,38 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    # Node does not handle signals well as PID 1, so Docker runs a small init.
+    init: true
+    environment: *app-environment
+    ports:
+      - '${PORT:-3000}:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/api/health/ready']
+      interval: 10s
+      # Longer than the 1.5s database ping inside the readiness check.
+      timeout: 3s
+      retries: 3
+      start_period: 20s
 
 volumes:
   postgres_data:

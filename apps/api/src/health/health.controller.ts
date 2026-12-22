@@ -23,13 +23,11 @@ export class HealthController {
     private readonly db: TypeOrmHealthIndicator,
   ) {}
 
-  /** Liveness: the process is up and answering. Checks nothing outside it. */
   @Get('live')
   live(): Promise<HealthCheckResult> {
     return this.health.check([]);
   }
 
-  /** Readiness: the app can serve requests, so its database answers. */
   @Get('ready')
   async ready(
     @Res({ passthrough: true }) res: Response,
