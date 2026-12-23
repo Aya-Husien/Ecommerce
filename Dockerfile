@@ -2,7 +2,10 @@
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
+# npm silently skips an optional package it fails to download, and esbuild's
+# binary is one. Running it here fails the build instead of the migrations.
+RUN npm ci --ignore-scripts --no-audit --no-fund \
+  && node_modules/.bin/esbuild --version
 
 # Production dependencies only.
 FROM node:24-alpine AS prod-deps

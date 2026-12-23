@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { LoggerModule } from 'nestjs-pino';
 import { buildLoggerOptions } from '@app/common';
 import appConfig from './config/app.config.js';
+import authConfig from './config/auth.config.js';
 import databaseConfig from './config/database.config.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { buildTypeOrmOptions } from './database/typeorm.options.js';
@@ -13,7 +14,7 @@ import { buildTypeOrmOptions } from './database/typeorm.options.js';
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      load: [appConfig, databaseConfig],
+      load: [appConfig, authConfig, databaseConfig],
       validationSchema: envValidationSchema,
     }),
     LoggerModule.forRootAsync({

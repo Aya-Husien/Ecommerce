@@ -26,7 +26,7 @@ describe('Users (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await users.clear();
+    await users.clear({ cascade: true });
   });
 
   afterAll(async () => {

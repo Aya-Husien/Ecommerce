@@ -12,9 +12,11 @@ import {
 } from '@nestjs/terminus';
 import type { Response } from 'express';
 import { SkipEnvelope } from '@app/common';
+import { Public } from '../auth/public.decorator.js';
 
 const DATABASE_PING_TIMEOUT_MS = 1500;
 
+@Public()
 @SkipEnvelope()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
