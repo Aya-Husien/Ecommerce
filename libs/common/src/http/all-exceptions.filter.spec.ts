@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
+import { QueryFailedError } from 'typeorm';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
 import { AppException } from './app.exception.js';
 
@@ -67,6 +68,39 @@ describe('AllExceptionsFilter', () => {
       },
       409,
     );
+  });
+
+  it('answers a duplicate that no service handled with a general 409', () => {
+    const logSpy = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const driverError = Object.assign(
+      new Error('duplicate key value violates unique constraint "uq_name"'),
+      { code: '23505', detail: 'Key (name)=(private value) already exists.' },
+    );
+
+    filter.catch(
+      new QueryFailedError('INSERT ...', ['private value'], driverError),
+      host,
+    );
+
+    expect(reply).toHaveBeenCalledWith(
+      response,
+      {
+        error: {
+          statusCode: 409,
+          code: 'ALREADY_EXISTS',
+          message: 'This resource already exists',
+          details: [],
+          requestId: 'req-123',
+        },
+      },
+      409,
+    );
+    expect(logSpy).toHaveBeenCalledOnce();
+    expect(logSpy.mock.calls[0][0]).toContain('uq_name');
+    expect(logSpy.mock.calls[0][0]).not.toContain('private value');
+    logSpy.mockRestore();
   });
 
   it('hides the details of an unexpected error and logs it', () => {
