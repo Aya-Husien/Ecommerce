@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
+import { isUniqueViolation } from '../database/unique-violation.js';
 import type { ApiErrorResponse } from './api-response.types.js';
 import { AppException } from './app.exception.js';
 
@@ -22,15 +23,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = ctx.getRequest<{ id?: unknown }>();
     const response: unknown = ctx.getResponse();
 
-    const status =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+    const status = this.statusOf(exception);
 
     if (status >= 500) {
       this.logger.error(
         exception instanceof Error ? exception.stack : String(exception),
       );
+    } else if (isUniqueViolation(exception)) {
+      // No service gave it its own message, so it may be a bug on our side.
+      this.logger.warn(`Unhandled duplicate: ${exception.message}`);
     }
 
     const body = this.toErrorResponse(exception, status);
@@ -38,6 +39,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       body.error.requestId = request.id;
     }
     httpAdapter.reply(response, body, status);
+  }
+
+  private statusOf(exception: unknown): number {
+    if (exception instanceof HttpException) {
+      return exception.getStatus();
+    }
+    return isUniqueViolation(exception)
+      ? HttpStatus.CONFLICT
+      : HttpStatus.INTERNAL_SERVER_ERROR;
   }
 
   private toErrorResponse(
@@ -61,6 +71,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
           statusCode: status,
           code: HttpStatus[status] ?? 'HTTP_ERROR',
           message: this.messageOf(exception),
+          details: [],
+        },
+      };
+    }
+
+    if (isUniqueViolation(exception)) {
+      return {
+        error: {
+          statusCode: status,
+          code: 'ALREADY_EXISTS',
+          message: 'This resource already exists',
           details: [],
         },
       };

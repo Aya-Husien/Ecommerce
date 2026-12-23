@@ -11,6 +11,7 @@ export interface LoggerSettings {
 export const SENSITIVE_KEYS = [
   'password',
   'newPassword',
+  'passwordHash',
   'token',
   'accessToken',
   'refreshToken',

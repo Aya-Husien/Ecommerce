@@ -1,4 +1,13 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
+
+if (existsSync('.env')) {
+  process.loadEnvFile('.env');
+}
+
+// The tests add and delete rows, so they never use the development database.
+// `apps/api/test/global-setup.ts` creates this one and runs the migrations.
+const testDatabase = `${process.env.DB_NAME}_test`;
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
@@ -6,6 +15,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
-    env: { LOG_LEVEL: 'silent' },
+    globalSetup: './apps/api/test/global-setup.ts',
+    // The test files share one database, so they run one after the other.
+    fileParallelism: false,
+    env: { LOG_LEVEL: 'silent', DB_NAME: testDatabase },
   },
 });
