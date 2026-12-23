@@ -18,6 +18,10 @@ export default defineConfig({
     globalSetup: './apps/api/test/global-setup.ts',
     // The test files share one database, so they run one after the other.
     fileParallelism: false,
-    env: { LOG_LEVEL: 'silent', DB_NAME: testDatabase },
+    env: {
+      LOG_LEVEL: 'silent',
+      DB_NAME: testDatabase,
+      JWT_ACCESS_SECRET: 'a-secret-that-only-the-e2e-tests-use',
+    },
   },
 });

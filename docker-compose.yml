@@ -44,7 +44,11 @@ services:
     restart: unless-stopped
     # Node does not handle signals well as PID 1, so Docker runs a small init.
     init: true
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-15}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
     ports:
       - '${PORT:-3000}:3000'
     depends_on:
