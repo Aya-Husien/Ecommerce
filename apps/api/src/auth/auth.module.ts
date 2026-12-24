@@ -34,7 +34,7 @@ import { RefreshTokensService } from './refresh-tokens.service.js';
     AuthService,
     RefreshTokensService,
     JwtStrategy,
-    
+
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })

@@ -22,19 +22,30 @@ export class RefreshTokensService {
     private readonly config: ConfigType<typeof authConfig>,
   ) {}
 
-  startFamily(userId: string): Promise<string> {
-    return this.issue(this.dataSource.manager, userId, randomUUID());
+  withUserLock<T>(
+    userId: string,
+    work: (manager: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [userId],
+      );
+      return work(manager);
+    });
   }
 
- 
-  rotate(token: string): Promise<RotatedToken | null> {
+  startFamily(manager: EntityManager, userId: string): Promise<string> {
+    return this.issue(manager, userId, randomUUID());
+  }
+
+  async rotate(token: string): Promise<RotatedToken | null> {
     const tokenHash = hashToken(token);
+    const found = await this.findByHash(tokenHash);
+    if (!found) return null;
+    const { userId, familyId } = found;
 
-    return this.dataSource.transaction(async (manager) => {
-      const found = await manager.findOneBy(RefreshToken, { tokenHash });
-      if (!found) return null;
-      await lockFamily(manager, found.familyId);
-
+    return this.withUserLock(userId, async (manager) => {
       const now = new Date();
       const { affected } = await manager.update(
         RefreshToken,
@@ -42,29 +53,47 @@ export class RefreshTokensService {
         { revokedAt: now },
       );
       if (affected !== 1) {
-        await revokeFamily(manager, found.familyId);
+        await this.revoke(manager, { familyId });
         this.logger.warn(
-          `Used or expired refresh token, session ended for user ${found.userId}`,
+          `Used or expired refresh token, session ended for user ${userId}`,
         );
         return null;
       }
 
       return {
-        userId: found.userId,
-        refreshToken: await this.issue(manager, found.userId, found.familyId),
+        userId,
+        refreshToken: await this.issue(manager, userId, familyId),
       };
     });
   }
-  
+
   async endFamily(token: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      const found = await manager.findOneBy(RefreshToken, {
-        tokenHash: hashToken(token),
-      });
-      if (!found) return;
-      await lockFamily(manager, found.familyId);
-      await revokeFamily(manager, found.familyId);
-    });
+    const found = await this.findByHash(hashToken(token));
+    if (!found) return;
+    const { userId, familyId } = found;
+
+    await this.withUserLock(userId, (manager) =>
+      this.revoke(manager, { familyId }),
+    );
+  }
+
+  endAllFamilies(manager: EntityManager, userId: string): Promise<void> {
+    return this.revoke(manager, { userId });
+  }
+
+  private findByHash(tokenHash: string): Promise<RefreshToken | null> {
+    return this.dataSource.manager.findOneBy(RefreshToken, { tokenHash });
+  }
+
+  private async revoke(
+    manager: EntityManager,
+    owner: { familyId: string } | { userId: string },
+  ): Promise<void> {
+    await manager.update(
+      RefreshToken,
+      { ...owner, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
   }
 
   private async issue(
@@ -85,24 +114,4 @@ export class RefreshTokensService {
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
-}
-
-async function lockFamily(
-  manager: EntityManager,
-  familyId: string,
-): Promise<void> {
-  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-    familyId,
-  ]);
-}
-
-async function revokeFamily(
-  manager: EntityManager,
-  familyId: string,
-): Promise<void> {
-  await manager.update(
-    RefreshToken,
-    { familyId, revokedAt: IsNull() },
-    { revokedAt: new Date() },
-  );
 }

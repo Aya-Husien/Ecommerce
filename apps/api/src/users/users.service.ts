@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { type EntityManager, Repository } from 'typeorm';
 import { throwIfDuplicate } from '@app/common';
 import { User } from './user.entity.js';
 
@@ -44,11 +44,39 @@ export class UsersService {
   }
 
   findByEmailWithPassword(email: string): Promise<User | null> {
-    return this.users
-      .createQueryBuilder('user')
-      .addSelect('user.passwordHash')
+    return this.selectWithPassword()
       .where('user.email = :email', { email: normalizeEmail(email) })
       .getOne();
+  }
+
+  findByIdWithPassword(id: string): Promise<User | null> {
+    return this.selectWithPassword().where('user.id = :id', { id }).getOne();
+  }
+
+  hasPasswordHash(
+    manager: EntityManager,
+    id: string,
+    passwordHash: string,
+  ): Promise<boolean> {
+    return manager.existsBy(User, { id, passwordHash });
+  }
+
+  async replacePasswordHash(
+    manager: EntityManager,
+    id: string,
+    oldHash: string,
+    newHash: string,
+  ): Promise<boolean> {
+    const { affected } = await manager.update(
+      User,
+      { id, passwordHash: oldHash },
+      { passwordHash: newHash },
+    );
+    return affected === 1;
+  }
+
+  private selectWithPassword() {
+    return this.users.createQueryBuilder('user').addSelect('user.passwordHash');
   }
 }
 

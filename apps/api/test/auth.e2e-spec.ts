@@ -306,6 +306,129 @@ describe('Auth (e2e)', () => {
     });
   });
 
+  describe('change password and log out everywhere', () => {
+    const newPassword = 'a-new-password';
+    let userId: string;
+
+    beforeEach(async () => {
+      const res = await post('register', account).expect(201);
+      userId = res.body.data.id;
+    });
+
+    const authorized = (path: string, accessToken: string, body: object = {}) =>
+      post(path, body).set('Authorization', `Bearer ${accessToken}`);
+    const changePassword = (accessToken: string) =>
+      authorized('change-password', accessToken, {
+        currentPassword: account.password,
+        newPassword,
+      });
+    const loginStatus = async (password: string) =>
+      (await post('login', { ...credentials, password })).status;
+    const refreshStatus = async ({ refreshToken }: Tokens) =>
+      (await post('refresh', { refreshToken })).status;
+    const liveTokens = () => refreshTokens.countBy({ revokedAt: IsNull() });
+
+    it('replaces the password', async () => {
+      await changePassword((await login()).accessToken).expect(200);
+
+      expect(await loginStatus(account.password)).toBe(401);
+      expect(await loginStatus(newPassword)).toBe(200);
+    });
+
+    it('ends every session and gives this device a new one', async () => {
+      const laptop = await login();
+      const phone = await login();
+
+      const res = await changePassword(laptop.accessToken).expect(200);
+      const renewed: Tokens = res.body.data;
+
+      expect(await refreshStatus(phone)).toBe(401);
+      expect(await refreshStatus(laptop)).toBe(401);
+      await me(renewed.accessToken).expect(200);
+      expect(await refreshStatus(renewed)).toBe(200);
+    });
+
+    it('changes nothing when the current password is wrong', async () => {
+      const session = await login();
+
+      const res = await authorized('change-password', session.accessToken, {
+        currentPassword: 'wrong-password',
+        newPassword,
+      }).expect(400);
+
+      expect(res.body.error.code).toBe('WRONG_CURRENT_PASSWORD');
+      expect(await loginStatus(account.password)).toBe(200);
+      expect(await refreshStatus(session)).toBe(200);
+    });
+
+    it('rejects a new password equal to the current one', async () => {
+      const { accessToken } = await login();
+
+      const res = await authorized('change-password', accessToken, {
+        currentPassword: account.password,
+        newPassword: account.password,
+      }).expect(400);
+
+      expect(res.body.error.code).toBe('PASSWORD_UNCHANGED');
+    });
+
+    it('needs an access token', async () => {
+      await post('change-password', {
+        currentPassword: account.password,
+        newPassword,
+      }).expect(401);
+      await post('logout-all', {}).expect(401);
+    });
+
+    it('logs out every session of this user only', async () => {
+      const other = { email: 'other@example.com', password: account.password };
+      await post('register', { ...other, name: 'Other' }).expect(201);
+      const otherSession: Tokens = (await post('login', other)).body.data;
+      const laptop = await login();
+      const phone = await login();
+
+      await authorized('logout-all', laptop.accessToken).expect(204);
+
+      expect(await refreshStatus(laptop)).toBe(401);
+      expect(await refreshStatus(phone)).toBe(401);
+      expect(await refreshStatus(otherSession)).toBe(200);
+    });
+
+    it('ends a session that is refreshed at the same moment', async () => {
+      for (let round = 0; round < 10; round++) {
+        const { accessToken, refreshToken } = await login();
+        await Promise.all([
+          post('refresh', { refreshToken }),
+          authorized('logout-all', accessToken).expect(204),
+        ]);
+        expect(await liveTokens()).toBe(0);
+      }
+    });
+
+    it('rejects a login that verified the old password just before the change', async () => {
+      const dataSource = app.get(DataSource);
+      const pending = await dataSource.transaction(async (manager) => {
+        await manager.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [userId],
+        );
+        const status = loginStatus(account.password);
+        await vi.waitUntil(async () => {
+          const waiting: unknown[] = await dataSource.query(
+            `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+          );
+          return waiting.length === 1;
+        });
+        await manager.update(User, { id: userId }, { passwordHash: 'changed' });
+        return { status };
+      });
+
+      expect(await pending.status).toBe(401);
+      expect(await liveTokens()).toBe(0);
+    });
+  });
+
   it('serves the documentation without a token', async () => {
     await request(app.getHttpServer()).get('/api/docs').expect(200);
     const res = await request(app.getHttpServer())
