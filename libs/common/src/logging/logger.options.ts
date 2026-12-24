@@ -10,6 +10,7 @@ export interface LoggerSettings {
 
 export const SENSITIVE_KEYS = [
   'password',
+  'currentPassword',
   'newPassword',
   'passwordHash',
   'token',
@@ -17,9 +18,6 @@ export const SENSITIVE_KEYS = [
   'refreshToken',
 ];
 
-// A pino path matches one exact depth, and `*` stands for exactly one level,
-// so every key is listed at depth 0 (`password`), 1 (`*.password`) and 2
-// (`*.*.password`).
 export const REDACTED_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
@@ -29,7 +27,6 @@ export const REDACTED_PATHS = [
 
 export const REDACT_OPTIONS = { paths: REDACTED_PATHS, censor: '[REDACTED]' };
 
-// Docker, Nginx and Prometheus call the health checks every few seconds.
 const HEALTH_CHECK_PATH = /^\/(?:api\/)?health(?:[/?]|$)/;
 
 export function requestLogLevel(
@@ -39,7 +36,7 @@ export function requestLogLevel(
 ): 'silent' | 'info' | 'warn' | 'error' {
   if (error || statusCode >= 500) return 'error';
   if (statusCode >= 400) return 'warn';
-  // A passing health check is noise; a failing one is still logged above.
+
   if (url !== undefined && HEALTH_CHECK_PATH.test(url)) return 'silent';
   return 'info';
 }
