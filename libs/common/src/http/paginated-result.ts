@@ -11,4 +11,9 @@ export class PaginatedResult<T> {
   ) {
     this.meta = { page, limit, total, totalPages: Math.ceil(total / limit) };
   }
+
+  map<U>(convert: (item: T) => U): PaginatedResult<U> {
+    const { total, page, limit } = this.meta;
+    return new PaginatedResult(this.items.map(convert), total, page, limit);
+  }
 }

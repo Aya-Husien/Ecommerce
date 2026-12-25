@@ -169,6 +169,102 @@ describe('Products (e2e)', () => {
     });
   });
 
+  describe('product list', () => {
+    const names = (res: request.Response) =>
+      res.body.data.map((product: Product) => product.name);
+
+    beforeEach(async () => {
+      const { id: phonesId } = await addCategory();
+      const { id: booksId } = await addCategory({
+        name: 'Books',
+        slug: 'books',
+      });
+      const rows = [
+        { name: 'A', price: '100.00', categoryId: phonesId },
+        { name: 'B', price: '9.50', categoryId: phonesId },
+        { name: 'C', price: '20.00', categoryId: booksId },
+        { name: 'D', price: '20.00', categoryId: phonesId },
+        { name: 'E', price: '20.00', categoryId: phonesId },
+      ];
+      for (const row of rows) {
+        await products.insert({ description: '', ...row });
+      }
+    });
+
+    it('returns the newest first with default paging and the category', async () => {
+      const res = await get('products').expect(200);
+
+      expect(names(res)).toEqual(['E', 'D', 'C', 'B', 'A']);
+      expect(res.body.meta).toEqual({
+        page: 1,
+        limit: 20,
+        total: 5,
+        totalPages: 1,
+      });
+      expect(res.body.data[2].category.slug).toBe('books');
+    });
+
+    it.each([
+      ['newest', ['E', 'D', 'C', 'B', 'A']],
+      ['price_asc', ['B', 'E', 'D', 'C', 'A']],
+      ['price_desc', ['A', 'E', 'D', 'C', 'B']],
+    ])('sorts by %s', async (sort, expected) => {
+      const res = await get(`products?sort=${sort}`).expect(200);
+      expect(names(res)).toEqual(expected);
+    });
+
+    it('shows every product once across pages, even with equal prices', async () => {
+      const pages = [];
+      for (const page of [1, 2, 3]) {
+        const res = await get(
+          `products?sort=price_asc&limit=2&page=${page}`,
+        ).expect(200);
+        expect(res.body.meta).toEqual({
+          page,
+          limit: 2,
+          total: 5,
+          totalPages: 3,
+        });
+        pages.push(names(res));
+      }
+      expect(pages).toEqual([['B', 'E'], ['D', 'C'], ['A']]);
+    });
+
+    it('combines the category filter with sort and pages', async () => {
+      const res = await get(
+        'products?category=phones&sort=price_desc&limit=3&page=1',
+      ).expect(200);
+
+      expect(names(res)).toEqual(['A', 'E', 'D']);
+      expect(res.body.meta).toMatchObject({ total: 4, totalPages: 2 });
+    });
+
+    it.each([
+      ['an unknown category', 'category=nothing', 0],
+      ['a page after the last one', 'page=50', 5],
+    ])('returns an empty list for %s', async (_name, query, total) => {
+      const res = await get(`products?${query}`).expect(200);
+
+      expect(res.body.data).toEqual([]);
+      expect(res.body.meta.total).toBe(total);
+    });
+
+    it.each([
+      'page=0',
+      'page=abc',
+      'page=1.5',
+      'page=1000000000000000000',
+      'limit=0',
+      'limit=101',
+      'sort=password',
+      'category=a&category=b',
+      'unknown=1',
+    ])('rejects ?%s', async (query) => {
+      const res = await get(`products?${query}`).expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
   describe('permissions', () => {
     it.each(['categories', 'products'])(
       'keeps POST /%s for admins only',

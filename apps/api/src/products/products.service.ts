@@ -1,9 +1,15 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AppException, throwIfMissingReference } from '@app/common';
+import {
+  AppException,
+  PaginatedResult,
+  throwIfMissingReference,
+} from '@app/common';
 import { CategoriesService } from './categories.service.js';
 import type { CreateProductDto } from './dto/create-product.dto.js';
+import type { ListProductsQueryDto } from './dto/list-products-query.dto.js';
+import { PRODUCT_SORTS } from './product-sort.js';
 import { Product } from './product.entity.js';
 
 const CATEGORY_NOT_FOUND = [
@@ -35,6 +41,18 @@ export class ProductsService {
       throwIfMissingReference(error, ...CATEGORY_NOT_FOUND);
       throw error;
     }
+  }
+
+  async list(query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
+    const { category, sort, page, limit } = query;
+    const [items, total] = await this.products.findAndCount({
+      where: category === undefined ? {} : { category: { slug: category } },
+      relations: { category: true },
+      order: PRODUCT_SORTS[sort],
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return new PaginatedResult(items, total, page, limit);
   }
 
   async findById(id: string): Promise<Product> {
