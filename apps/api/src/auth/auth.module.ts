@@ -12,6 +12,7 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { RefreshToken } from './refresh-token.entity.js';
 import { RefreshTokensService } from './refresh-tokens.service.js';
+import { RolesGuard } from './roles.guard.js';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { RefreshTokensService } from './refresh-tokens.service.js';
     JwtStrategy,
 
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
 export class AuthModule {}
