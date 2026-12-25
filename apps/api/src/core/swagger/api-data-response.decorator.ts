@@ -5,7 +5,9 @@ import { ApiExtraModels, ApiResponse, getSchemaPath } from '@nestjs/swagger';
 export function ApiDataResponse(
   model: Type<unknown>,
   status: HttpStatus = HttpStatus.OK,
+  { isArray = false } = {},
 ) {
+  const item = { $ref: getSchemaPath(model) };
   return applyDecorators(
     ApiExtraModels(model),
     ApiResponse({
@@ -13,7 +15,7 @@ export function ApiDataResponse(
       schema: {
         type: 'object',
         required: ['data'],
-        properties: { data: { $ref: getSchemaPath(model) } },
+        properties: { data: isArray ? { type: 'array', items: item } : item },
       },
     }),
   );
