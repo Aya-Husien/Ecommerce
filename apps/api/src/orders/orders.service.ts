@@ -16,8 +16,10 @@ import type {
 } from './dto/create-order.dto.js';
 import type { ListOrdersQueryDto } from './dto/list-orders-query.dto.js';
 import { OrderItem } from './order-item.entity.js';
+import { OrderStatusChange } from './order-status-change.entity.js';
 import { totalOf } from './order-total.js';
-import { Order } from './order.entity.js';
+import { canChange } from './order-transitions.js';
+import { Order, type OrderStatus } from './order.entity.js';
 
 type PricedItem = Pick<
   OrderItem,
@@ -29,6 +31,8 @@ export class OrdersService {
   constructor(
     private readonly dataSource: DataSource,
     @InjectRepository(Order) private readonly orders: Repository<Order>,
+    @InjectRepository(OrderStatusChange)
+    private readonly statusChanges: Repository<OrderStatusChange>,
     private readonly products: ProductsService,
   ) {}
 
@@ -52,6 +56,60 @@ export class OrdersService {
       take: limit + 1,
     });
     return CursorResult.fromRows(rows, limit);
+  }
+
+  async changeStatus(
+    adminId: string,
+    id: string,
+    status: OrderStatus,
+  ): Promise<Order> {
+    const { status: oldStatus } = await this.findOne({ id });
+    if (!canChange(oldStatus, status)) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'INVALID_STATUS_CHANGE',
+        `An order cannot go from ${oldStatus} to ${status}`,
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const { affected } = await manager.update(
+        Order,
+        { id, status: oldStatus },
+        { status },
+      );
+      if (affected !== 1) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'ORDER_STATUS_CHANGED',
+          'Someone else just changed this order, load it again',
+        );
+      }
+      await manager.insert(OrderStatusChange, {
+        orderId: id,
+        fromStatus: oldStatus,
+        toStatus: status,
+        changedById: adminId,
+      });
+    });
+    return this.findOne({ id });
+  }
+
+  async statusHistory(id: string): Promise<OrderStatusChange[]> {
+    if (!(await this.orders.existsBy({ id }))) throw orderNotFound();
+
+    return this.statusChanges.find({
+      where: { orderId: id },
+      relations: { changedBy: true },
+      select: {
+        id: true,
+        fromStatus: true,
+        toStatus: true,
+        createdAt: true,
+        changedBy: { id: true, name: true },
+      },
+      order: { id: 'ASC' },
+    });
   }
 
   private async priceItems(items: CreateOrderItemDto[]): Promise<PricedItem[]> {
@@ -107,17 +165,19 @@ export class OrdersService {
       relations: { items: true },
       order: { items: { productId: 'ASC' } },
     });
-    if (!order) {
-      throw new AppException(
-        HttpStatus.NOT_FOUND,
-        'ORDER_NOT_FOUND',
-        'This order does not exist',
-      );
-    }
+    if (!order) throw orderNotFound();
     return order;
   }
 }
 
 function ownedBy(user: AuthenticatedUser): FindOptionsWhere<Order> {
   return user.role === UserRole.Admin ? {} : { userId: user.id };
+}
+
+function orderNotFound(): AppException {
+  return new AppException(
+    HttpStatus.NOT_FOUND,
+    'ORDER_NOT_FOUND',
+    'This order does not exist',
+  );
 }

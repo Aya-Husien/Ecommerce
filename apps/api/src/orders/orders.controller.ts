@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -18,12 +19,14 @@ import { Roles } from '../auth/roles.decorator.js';
 import { ApiCursorResponse } from '../core/swagger/api-cursor-response.decorator.js';
 import { ApiDataResponse } from '../core/swagger/api-data-response.decorator.js';
 import { UserRole } from '../users/user.entity.js';
+import { ChangeOrderStatusDto } from './dto/change-order-status.dto.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto.js';
 import {
   OrderResponseDto,
   OrderSummaryResponseDto,
 } from './dto/order-response.dto.js';
+import { OrderStatusChangeResponseDto } from './dto/order-status-change-response.dto.js';
 import { OrdersService } from './orders.service.js';
 
 @ApiTags('orders')
@@ -64,5 +67,34 @@ export class OrdersController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<OrderResponseDto> {
     return OrderResponseDto.from(await this.orders.findOneFor(user, id));
+  }
+
+  @Roles(UserRole.Admin)
+  @Patch(':id/status')
+  @ApiOperation({ summary: 'Change the status of an order (admin only)' })
+  @ApiDataResponse(OrderResponseDto)
+  async changeStatus(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeOrderStatusDto,
+  ): Promise<OrderResponseDto> {
+    return OrderResponseDto.from(
+      await this.orders.changeStatus(admin.id, id, dto.status),
+    );
+  }
+
+  @Roles(UserRole.Admin)
+  @Get(':id/status-history')
+  @ApiOperation({
+    summary: 'See who changed the status of an order, and when (admin only)',
+  })
+  @ApiDataResponse(OrderStatusChangeResponseDto, HttpStatus.OK, {
+    isArray: true,
+  })
+  async statusHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<OrderStatusChangeResponseDto[]> {
+    const changes = await this.orders.statusHistory(id);
+    return changes.map(OrderStatusChangeResponseDto.from);
   }
 }
