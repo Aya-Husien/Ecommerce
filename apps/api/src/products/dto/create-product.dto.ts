@@ -22,3 +22,8 @@ export class CreateProductDto {
   @IsUUID()
   categoryId: string;
 }
+
+export class CreateProductFormDto extends CreateProductDto {
+  @ApiProperty({ type: 'string', format: 'binary', required: false })
+  image?: unknown;
+}

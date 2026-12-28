@@ -32,6 +32,9 @@ export class Product {
   @JoinColumn({ name: 'category_id' })
   category: Category;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  imageKey: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
