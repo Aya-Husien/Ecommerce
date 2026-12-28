@@ -5,9 +5,14 @@ export interface PaginationMeta {
   totalPages: number;
 }
 
+export interface CursorMeta {
+  limit: number;
+  nextCursor: string | null;
+}
+
 export interface ApiSuccessResponse<T> {
   data: T;
-  meta?: PaginationMeta;
+  meta?: PaginationMeta | CursorMeta;
 }
 
 export interface ErrorDetail {

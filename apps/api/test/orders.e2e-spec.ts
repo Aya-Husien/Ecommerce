@@ -252,4 +252,88 @@ describe('Orders (e2e)', () => {
       await read('not-a-uuid', buyer.token).expect(400);
     });
   });
+
+  describe('listing orders', () => {
+    const list = (query: string, token = buyer.token) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/orders${query}`)
+        .set('Authorization', `Bearer ${token}`);
+    const ids = (res: request.Response): string[] =>
+      res.body.data.map((order: Order) => order.id);
+    const addOrders = async (userId: string, count: number) => {
+      const added: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const { identifiers } = await orders.insert({ userId, total: '1.00' });
+        added.unshift(identifiers[0].id as string);
+      }
+      return added;
+    };
+
+    it('shows customers their own orders only, and admins every order', async () => {
+      const own = await addOrders(buyer.id, 2);
+      const others = await addOrders(otherCustomer.id, 1);
+
+      expect(ids(await list('').expect(200))).toEqual(own);
+      expect(ids(await list('', otherCustomer.token))).toEqual(others);
+      expect(ids(await list('', admin.token))).toEqual([...others, ...own]);
+    });
+
+    it('returns a summary without the items', async () => {
+      const id = await placeOne();
+
+      const res = await list('').expect(200);
+
+      expect(res.body).toEqual({
+        data: [
+          {
+            id,
+            userId: buyer.id,
+            status: 'pending',
+            total: '100.10',
+            createdAt: expect.any(String),
+            updatedAt: expect.any(String),
+          },
+        ],
+        meta: { limit: 20, nextCursor: null },
+      });
+    });
+
+    it('follows the cursor to the end without repeating an order', async () => {
+      const all = await addOrders(buyer.id, 5);
+
+      const first = await list('?limit=2').expect(200);
+      expect(ids(first)).toEqual(all.slice(0, 2));
+      expect(first.body.meta).toEqual({ limit: 2, nextCursor: all[1] });
+
+      await addOrders(buyer.id, 1);
+
+      const second = await list(`?limit=2&cursor=${all[1]}`).expect(200);
+      expect(ids(second)).toEqual(all.slice(2, 4));
+
+      const last = await list(`?limit=2&cursor=${all[3]}`).expect(200);
+      expect(ids(last)).toEqual(all.slice(4));
+      expect(last.body.meta.nextCursor).toBeNull();
+    });
+
+    it('keeps orders private when the cursor is from another customer', async () => {
+      const own = await addOrders(buyer.id, 1);
+      const [newest] = await addOrders(otherCustomer.id, 2);
+
+      const res = await list(`?cursor=${newest}`).expect(200);
+
+      expect(ids(res)).toEqual(own);
+    });
+
+    it.each(['cursor=abc', 'cursor=', 'limit=0', 'limit=101', 'userId=1'])(
+      'rejects ?%s',
+      async (query) => {
+        const res = await list(`?${query}`).expect(400);
+        expect(res.body.error.code).toBe('VALIDATION_FAILED');
+      },
+    );
+
+    it('needs a token', async () => {
+      await request(app.getHttpServer()).get('/api/v1/orders').expect(401);
+    });
+  });
 });

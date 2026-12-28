@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { map, type Observable } from 'rxjs';
+import { CursorResult } from './cursor-result.js';
 import { PaginatedResult } from './paginated-result.js';
 import { SKIP_ENVELOPE } from './skip-envelope.decorator.js';
 
@@ -34,7 +35,7 @@ export class ResponseEnvelopeInterceptor implements NestInterceptor {
     if (result instanceof StreamableFile) {
       return result;
     }
-    if (result instanceof PaginatedResult) {
+    if (result instanceof PaginatedResult || result instanceof CursorResult) {
       return { data: result.items, meta: result.meta };
     }
     return { data: result ?? null };
