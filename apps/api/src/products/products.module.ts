@@ -12,5 +12,6 @@ import { ProductsService } from './products.service.js';
   imports: [TypeOrmModule.forFeature([Category, Product]), StorageModule],
   controllers: [CategoriesController, ProductsController],
   providers: [CategoriesService, ProductsService],
+  exports: [ProductsService],
 })
 export class ProductsModule {}

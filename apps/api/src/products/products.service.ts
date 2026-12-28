@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   AppException,
   PaginatedResult,
@@ -94,6 +94,10 @@ export class ProductsService {
       take: limit,
     });
     return new PaginatedResult(items, total, page, limit);
+  }
+
+  findByIds(ids: string[]): Promise<Product[]> {
+    return this.products.findBy({ id: In(ids) });
   }
 
   async findById(id: string): Promise<Product> {
