@@ -1,20 +1,23 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiConsumes,
+  ApiNoContentResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
@@ -32,8 +35,12 @@ import {
 import { ListProductsQueryDto } from './dto/list-products-query.dto.js';
 import { ProductResponseDto } from './dto/product-response.dto.js';
 import {
-  MAX_IMAGE_BYTES,
+  UpdateProductDto,
+  UpdateProductFormDto,
+} from './dto/update-product.dto.js';
+import {
   type ProductImage,
+  ProductImageInterceptor,
   productImagePipe,
 } from './product-image.js';
 import type { Product } from './product.entity.js';
@@ -56,11 +63,7 @@ export class ProductsController {
   @ApiConsumes('multipart/form-data', 'application/json')
   @ApiBody({ type: CreateProductFormDto })
   @ApiDataResponse(ProductResponseDto, HttpStatus.CREATED)
-  @UseInterceptors(
-    FileInterceptor('image', {
-      limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
-    }),
-  )
+  @UseInterceptors(ProductImageInterceptor)
   async create(
     @Body() dto: CreateProductDto,
     @UploadedFile(productImagePipe) image?: ProductImage,
@@ -87,6 +90,32 @@ export class ProductsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ProductResponseDto> {
     return this.toResponse(await this.products.findById(id));
+  }
+
+  @Roles(UserRole.Admin)
+  @Patch(':id')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change a product or its image (admin only)' })
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiBody({ type: UpdateProductFormDto })
+  @ApiDataResponse(ProductResponseDto)
+  @UseInterceptors(ProductImageInterceptor)
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProductDto,
+    @UploadedFile(productImagePipe) image?: ProductImage,
+  ): Promise<ProductResponseDto> {
+    return this.toResponse(await this.products.update(id, dto, image));
+  }
+
+  @Roles(UserRole.Admin)
+  @Delete(':id/image')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete the image of a product (admin only)' })
+  @ApiNoContentResponse()
+  removeImage(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.products.removeImage(id);
   }
 
   private toResponse(product: Product): ProductResponseDto {

@@ -264,6 +264,140 @@ describe('Products (e2e)', () => {
     });
   });
 
+  describe('product changes', () => {
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const jpg = Buffer.from('ffd8ffe000104a46494600010100000100010000', 'hex');
+
+    let product: { id: string; imageUrl: string };
+    let otherCategoryId: string;
+
+    const send = (
+      method: 'patch' | 'delete',
+      path: string,
+      token = adminToken,
+    ) =>
+      request(app.getHttpServer())
+        [method](`/api/v1/products/${path}`)
+        .set('Authorization', `Bearer ${token}`);
+    const patch = (body: object) => send('patch', product.id).send(body);
+    const read = async () =>
+      (await get(`products/${product.id}`).expect(200)).body.data;
+    const imageStatus = async (url: string) =>
+      (await request(app.getHttpServer()).get(url)).status;
+
+    beforeEach(async () => {
+      const { id: categoryId } = await addCategory();
+      otherCategoryId = (await addCategory({ name: 'Books', slug: 'books' }))
+        .id;
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/products')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .field(productIn(categoryId))
+        .attach('image', png, 'photo.png')
+        .expect(201);
+      product = res.body.data;
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await send('delete', `${product.id}/image`).expect(204);
+    });
+
+    it('changes only the fields that were sent', async () => {
+      const res = await patch({ price: '25.50' }).expect(200);
+
+      expect(res.body.data).toEqual({
+        ...product,
+        price: '25.50',
+        updatedAt: expect.any(String),
+      });
+      expect(await read()).toEqual(res.body.data);
+      expect(await imageStatus(product.imageUrl)).toBe(200);
+    });
+
+    it('moves a product to another category', async () => {
+      const res = await patch({ categoryId: otherCategoryId }).expect(200);
+      expect(res.body.data.category.slug).toBe('books');
+    });
+
+    it('replaces the image together with a field and deletes the old one', async () => {
+      const res = await send('patch', product.id)
+        .field('name', 'New name')
+        .attach('image', jpg, 'photo.jpg')
+        .expect(200);
+
+      const { name, price, imageUrl } = res.body.data;
+      expect({ name, price }).toEqual({ name: 'New name', price: '19.99' });
+      expect(imageUrl).toMatch(/\.jpg$/);
+      expect(await imageStatus(imageUrl)).toBe(200);
+      expect(await imageStatus(product.imageUrl)).toBe(404);
+    });
+
+    it('keeps the old image when the change cannot be saved', async () => {
+      const storage = app.get(StorageService);
+      const save = vi.spyOn(storage, 'save');
+      vi.spyOn(app.get(CategoriesService), 'exists').mockResolvedValue(true);
+
+      const res = await send('patch', product.id)
+        .field('categoryId', randomUUID())
+        .attach('image', jpg, 'photo.jpg')
+        .expect(400);
+
+      expect(res.body.error.code).toBe('CATEGORY_NOT_FOUND');
+      const newImageUrl = storage.urlFor(save.mock.calls[0][0]);
+      expect(await imageStatus(newImageUrl)).toBe(404);
+      expect((await read()).imageUrl).toBe(product.imageUrl);
+      expect(await imageStatus(product.imageUrl)).toBe(200);
+    });
+
+    it.each([
+      [{}, 'NOTHING_TO_UPDATE'],
+      [{ price: '0' }, 'VALIDATION_FAILED'],
+      [{ price: null }, 'VALIDATION_FAILED'],
+      [{ imageKey: 'products/x.png' }, 'VALIDATION_FAILED'],
+      [{ categoryId: randomUUID() }, 'CATEGORY_NOT_FOUND'],
+    ])('rejects the change %j with %s', async (body, code) => {
+      const res = await patch(body).expect(400);
+
+      expect(res.body.error.code).toBe(code);
+      expect(await read()).toEqual(product);
+    });
+
+    it('deletes the image, and accepts doing it again', async () => {
+      await send('delete', `${product.id}/image`).expect(204);
+      await send('delete', `${product.id}/image`).expect(204);
+
+      expect((await read()).imageUrl).toBeNull();
+      expect(await imageStatus(product.imageUrl)).toBe(404);
+    });
+
+    it('still succeeds when the old file cannot be deleted', async () => {
+      const storage = app.get(StorageService);
+      const failing = vi
+        .spyOn(storage, 'delete')
+        .mockRejectedValue(new Error('disk error'));
+
+      await send('delete', `${product.id}/image`).expect(204);
+
+      expect((await read()).imageUrl).toBeNull();
+      failing.mockRestore();
+      await storage.delete(product.imageUrl.replace('/uploads/', ''));
+    });
+
+    it('returns 404 for a product that does not exist', async () => {
+      const id = randomUUID();
+
+      await send('patch', id).send({ name: 'X' }).expect(404);
+      await send('delete', `${id}/image`).expect(404);
+    });
+
+    it('is for admins only', async () => {
+      await send('patch', product.id, customerToken).send({}).expect(403);
+      await send('delete', `${product.id}/image`, customerToken).expect(403);
+      expect(await read()).toEqual(product);
+    });
+  });
+
   describe('product list', () => {
     const names = (res: request.Response) =>
       res.body.data.map((product: Product) => product.name);

@@ -1,4 +1,5 @@
 import { HttpStatus, ParseFilePipe, FileTypeValidator } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AppException } from '@app/common';
 
 export interface ProductImage {
@@ -12,7 +13,11 @@ const EXTENSIONS: Record<string, string> = {
   'image/webp': 'webp',
 };
 
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export const ProductImageInterceptor = FileInterceptor('image', {
+  limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
+});
 
 export const productImagePipe = new ParseFilePipe({
   fileIsRequired: false,
