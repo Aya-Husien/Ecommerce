@@ -38,6 +38,7 @@ describe('Storage (e2e)', () => {
     const res = await get(storage.urlFor(key)).expect(200);
     expect(res.headers['content-type']).toBe('image/png');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(res.body).toEqual(content);
 
     await storage.delete(key);
