@@ -49,6 +49,25 @@ describe('AppController (e2e)', () => {
     });
   });
 
+  it.each(['/api/v1/status', '/api/v1/does-not-exist'])(
+    'sends the security headers on %s',
+    async (path) => {
+      const { headers } = await request(app.getHttpServer()).get(path);
+
+      expect(headers).toMatchObject({
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'SAMEORIGIN',
+        'cross-origin-resource-policy': 'same-origin',
+        'strict-transport-security': expect.stringContaining('max-age='),
+      });
+      expect(headers['content-security-policy']).toContain("script-src 'self'");
+      expect(headers['content-security-policy']).not.toContain(
+        'upgrade-insecure-requests',
+      );
+      expect(headers).not.toHaveProperty('x-powered-by');
+    },
+  );
+
   it('returns a generated X-Request-Id on every response', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/status');
 

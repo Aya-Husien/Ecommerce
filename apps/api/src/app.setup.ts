@@ -4,6 +4,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { HttpAdapterHost, Reflector } from '@nestjs/core';
+import helmet from 'helmet';
 import {
   AllExceptionsFilter,
   ResponseEnvelopeInterceptor,
@@ -11,6 +12,14 @@ import {
 } from '@app/common';
 
 export function configureApp(app: INestApplication): void {
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: { upgradeInsecureRequests: null },
+      },
+    }),
+  );
+
   app.setGlobalPrefix('api');
 
   app.enableVersioning({
