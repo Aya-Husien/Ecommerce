@@ -25,7 +25,7 @@ export class OrderItemResponseDto {
   }
 }
 
-export class OrderResponseDto {
+export class OrderSummaryResponseDto {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
 
@@ -38,24 +38,36 @@ export class OrderResponseDto {
   @ApiProperty({ type: String, example: '39.98' })
   total: string;
 
-  @ApiProperty({ type: [OrderItemResponseDto] })
-  items: OrderItemResponseDto[];
-
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 
   @ApiProperty({ type: String, format: 'date-time' })
   updatedAt: Date;
 
-  static from(this: void, order: Order): OrderResponseDto {
+  static from(this: void, order: Order): OrderSummaryResponseDto {
+    return summaryOf(order);
+  }
+}
+
+export class OrderResponseDto extends OrderSummaryResponseDto {
+  @ApiProperty({ type: [OrderItemResponseDto] })
+  items: OrderItemResponseDto[];
+
+  static override from(this: void, order: Order): OrderResponseDto {
     return {
-      id: order.id,
-      userId: order.userId,
-      status: order.status,
-      total: order.total,
+      ...summaryOf(order),
       items: order.items.map(OrderItemResponseDto.from),
-      createdAt: order.createdAt,
-      updatedAt: order.updatedAt,
     };
   }
+}
+
+function summaryOf(order: Order) {
+  return {
+    id: order.id,
+    userId: order.userId,
+    status: order.status,
+    total: order.total,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+  };
 }

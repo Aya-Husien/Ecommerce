@@ -1,6 +1,7 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of } from 'rxjs';
+import { CursorResult } from './cursor-result.js';
 import { PaginatedResult } from './paginated-result.js';
 import { ResponseEnvelopeInterceptor } from './response-envelope.interceptor.js';
 import { SkipEnvelope } from './skip-envelope.decorator.js';
@@ -47,6 +48,15 @@ describe('ResponseEnvelopeInterceptor', () => {
     await expect(run(page)).resolves.toEqual({
       data: [{ id: 1 }],
       meta: { page: 2, limit: 20, total: 45, totalPages: 3 },
+    });
+  });
+
+  it('puts the next cursor in meta', async () => {
+    const page = new CursorResult([{ id: 1 }], 20, 'next');
+
+    await expect(run(page)).resolves.toEqual({
+      data: [{ id: 1 }],
+      meta: { limit: 20, nextCursor: 'next' },
     });
   });
 

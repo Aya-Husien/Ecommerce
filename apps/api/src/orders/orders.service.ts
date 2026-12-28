@@ -1,7 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type FindOptionsWhere, Repository } from 'typeorm';
-import { AppException, type ErrorDetail } from '@app/common';
+import {
+  DataSource,
+  type FindOptionsWhere,
+  LessThan,
+  Repository,
+} from 'typeorm';
+import { AppException, CursorResult, type ErrorDetail } from '@app/common';
 import type { AuthenticatedUser } from '../auth/current-user.decorator.js';
 import { ProductsService } from '../products/products.service.js';
 import { UserRole } from '../users/user.entity.js';
@@ -9,6 +14,7 @@ import type {
   CreateOrderDto,
   CreateOrderItemDto,
 } from './dto/create-order.dto.js';
+import type { ListOrdersQueryDto } from './dto/list-orders-query.dto.js';
 import { OrderItem } from './order-item.entity.js';
 import { totalOf } from './order-total.js';
 import { Order } from './order.entity.js';
@@ -34,6 +40,18 @@ export class OrdersService {
 
   findOneFor(user: AuthenticatedUser, id: string): Promise<Order> {
     return this.findOne({ id, ...ownedBy(user) });
+  }
+
+  async listFor(
+    user: AuthenticatedUser,
+    { cursor, limit }: ListOrdersQueryDto,
+  ): Promise<CursorResult<Order>> {
+    const rows = await this.orders.find({
+      where: { ...ownedBy(user), ...(cursor && { id: LessThan(cursor) }) },
+      order: { id: 'DESC' },
+      take: limit + 1,
+    });
+    return CursorResult.fromRows(rows, limit);
   }
 
   private async priceItems(items: CreateOrderItemDto[]): Promise<PricedItem[]> {
