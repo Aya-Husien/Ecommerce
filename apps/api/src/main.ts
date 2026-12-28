@@ -16,7 +16,6 @@ async function bootstrap() {
   configureApp(app);
   serveUploads(app);
   setupSwagger(app);
-  // On SIGTERM (docker stop), finish open requests and close the database pool.
   app.enableShutdownHooks();
 
   const config = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);

@@ -30,7 +30,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
         exception instanceof Error ? exception.stack : String(exception),
       );
     } else if (isUniqueViolation(exception)) {
-      // No service gave it its own message, so it may be a bug on our side.
       this.logger.warn(`Unhandled duplicate: ${exception.message}`);
     }
 

@@ -34,8 +34,6 @@ const adminOnly = (status: number): Statuses => ({
 });
 
 const permissions: Record<string, Statuses> = {
-  'GET /api/v1': everyone(200),
-  'GET /api/v1/status': everyone(200),
   'GET /api/health/live': everyone(200),
   'GET /api/health/ready': everyone(200),
 

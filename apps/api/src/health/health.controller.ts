@@ -6,6 +6,11 @@ import {
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import {
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+} from '@nestjs/swagger';
+import {
   HealthCheckService,
   type HealthCheckResult,
   TypeOrmHealthIndicator,
@@ -26,11 +31,15 @@ export class HealthController {
   ) {}
 
   @Get('live')
+  @ApiOperation({ summary: 'Check that the process is running' })
   live(): Promise<HealthCheckResult> {
     return this.health.check([]);
   }
 
   @Get('ready')
+  @ApiOperation({ summary: 'Check that the database is reachable' })
+  @ApiOkResponse({ description: 'The database is reachable' })
+  @ApiServiceUnavailableResponse({ description: 'The database is down' })
   async ready(
     @Res({ passthrough: true }) res: Response,
   ): Promise<HealthCheckResult> {
