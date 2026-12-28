@@ -40,4 +40,23 @@ class StockRepository {
         .param("available", available)
         .update();
   }
+
+  boolean take(UUID productId, int quantity) {
+    return jdbc.sql(
+                """
+                UPDATE stock SET available = available - :quantity
+                WHERE product_id = :id AND available >= :quantity
+                """)
+            .param("id", productId)
+            .param("quantity", quantity)
+            .update()
+        == 1;
+  }
+
+  void putBack(UUID productId, int quantity) {
+    jdbc.sql("UPDATE stock SET available = available + :quantity WHERE product_id = :id")
+        .param("id", productId)
+        .param("quantity", quantity)
+        .update();
+  }
 }
