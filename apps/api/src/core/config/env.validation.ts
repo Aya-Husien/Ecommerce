@@ -21,4 +21,6 @@ export const envValidationSchema = databaseEnvValidationSchema.append({
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_TTL_MINUTES: Joi.number().integer().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().positive().default(7),
+
+  UPLOADS_DIR: Joi.string().default('uploads'),
 });

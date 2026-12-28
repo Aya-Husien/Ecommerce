@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 if (existsSync('.env')) {
@@ -21,6 +23,7 @@ export default defineConfig({
     env: {
       LOG_LEVEL: 'silent',
       DB_NAME: testDatabase,
+      UPLOADS_DIR: join(tmpdir(), 'ecommerce-e2e-uploads'),
       JWT_ACCESS_SECRET: 'a-secret-that-only-the-e2e-tests-use',
     },
   },
