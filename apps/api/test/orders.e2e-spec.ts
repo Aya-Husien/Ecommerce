@@ -8,7 +8,7 @@ import { DataSource, Repository } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { OrderItem } from './../src/orders/order-item.entity.js';
-import { Order } from './../src/orders/order.entity.js';
+import { Order, OrderStatus } from './../src/orders/order.entity.js';
 import { Category } from './../src/products/category.entity.js';
 import { Product } from './../src/products/product.entity.js';
 import { ProductsService } from './../src/products/products.service.js';
@@ -334,6 +334,153 @@ describe('Orders (e2e)', () => {
 
     it('needs a token', async () => {
       await request(app.getHttpServer()).get('/api/v1/orders').expect(401);
+    });
+  });
+
+  describe('changing the status', () => {
+    const change = (id: string, status: unknown, token = admin.token) =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/orders/${id}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status });
+    const history = (id: string, token = admin.token) =>
+      request(app.getHttpServer())
+        .get(`/api/v1/orders/${id}/status-history`)
+        .set('Authorization', `Bearer ${token}`);
+    const steps = async (id: string): Promise<string[]> =>
+      (await history(id).expect(200)).body.data.map(
+        (step: { fromStatus: string; toStatus: string }) =>
+          `${step.fromStatus} -> ${step.toStatus}`,
+      );
+
+    it('takes an order to delivered and records who did each step', async () => {
+      const id = await placeOne();
+      const secondAdmin = await addUser('second-admin', UserRole.Admin);
+
+      const confirmed = await change(id, 'confirmed').expect(200);
+      expect(confirmed.body.data).toMatchObject({ id, status: 'confirmed' });
+      await change(id, 'shipped', secondAdmin.token).expect(200);
+      await change(id, 'delivered').expect(200);
+
+      expect((await read(id, buyer.token)).body.data.status).toBe('delivered');
+      const byAdmin = { id: admin.id, name: 'admin' };
+      const bySecond = { id: secondAdmin.id, name: 'second-admin' };
+      const createdAt = expect.any(String);
+      expect((await history(id).expect(200)).body.data).toEqual([
+        {
+          fromStatus: 'pending',
+          toStatus: 'confirmed',
+          changedBy: byAdmin,
+          createdAt,
+        },
+        {
+          fromStatus: 'confirmed',
+          toStatus: 'shipped',
+          changedBy: bySecond,
+          createdAt,
+        },
+        {
+          fromStatus: 'shipped',
+          toStatus: 'delivered',
+          changedBy: byAdmin,
+          createdAt,
+        },
+      ]);
+    });
+
+    it.each(['pending', 'shipped', 'delivered'])(
+      'refuses to take a new order to %s and records nothing',
+      async (status) => {
+        const id = await placeOne();
+
+        const res = await change(id, status).expect(409);
+
+        expect(res.body.error.code).toBe('INVALID_STATUS_CHANGE');
+        expect((await read(id, admin.token)).body.data.status).toBe('pending');
+        expect(await steps(id)).toEqual([]);
+      },
+    );
+
+    it('refuses to change a cancelled order', async () => {
+      const id = await placeOne();
+      await change(id, 'cancelled').expect(200);
+
+      await change(id, 'confirmed').expect(409);
+
+      expect(await steps(id)).toEqual(['pending -> cancelled']);
+    });
+
+    it('lets only one of two simultaneous changes win', async () => {
+      const id = await placeOne();
+      await change(id, 'confirmed').expect(200);
+
+      const results = await Promise.all([
+        change(id, 'shipped'),
+        change(id, 'cancelled'),
+      ]);
+
+      expect(results.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
+      const winner = results.find((res) => res.status === 200);
+      const { status } = (await read(id, admin.token)).body.data;
+      expect(status).toBe(winner?.body.data.status);
+      expect(await steps(id)).toEqual([
+        'pending -> confirmed',
+        `confirmed -> ${status}`,
+      ]);
+    });
+
+    it('refuses a change that was checked against an outdated status', async () => {
+      const id = await placeOne();
+      const other = app.get(DataSource).createQueryRunner();
+      try {
+        await other.startTransaction();
+        await other.manager.update(
+          Order,
+          { id },
+          { status: OrderStatus.Cancelled },
+        );
+
+        const waiting = change(id, 'confirmed').then((res) => res);
+        await vi.waitFor(async () => {
+          const blocked = await orders.query(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
+          expect(blocked).toHaveLength(1);
+        });
+        await other.commitTransaction();
+
+        const res = await waiting;
+        expect(res.status).toBe(409);
+        expect(res.body.error.code).toBe('ORDER_STATUS_CHANGED');
+      } finally {
+        if (other.isTransactionActive) await other.rollbackTransaction();
+        await other.release();
+      }
+
+      expect((await read(id, admin.token)).body.data.status).toBe('cancelled');
+      expect(await steps(id)).toEqual([]);
+    });
+
+    it('is for admins only, even on your own order', async () => {
+      const id = await placeOne();
+
+      await change(id, 'cancelled', buyer.token).expect(403);
+      await history(id, buyer.token).expect(403);
+
+      expect((await read(id, buyer.token)).body.data.status).toBe('pending');
+    });
+
+    it('rejects an unknown status and an unknown order', async () => {
+      const id = await placeOne();
+
+      for (const status of ['abc', null, undefined, ['confirmed']]) {
+        const res = await change(id, status).expect(400);
+        expect(res.body.error.code).toBe('VALIDATION_FAILED');
+      }
+      await change(randomUUID(), 'confirmed').expect(404);
+      await history(randomUUID()).expect(404);
     });
   });
 });
