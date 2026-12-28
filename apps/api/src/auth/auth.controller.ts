@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/swagger';
 import { ApiDataResponse } from '../core/swagger/api-data-response.decorator.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { AuthThrottlerGuard } from './auth-throttler.js';
 import { AuthService } from './auth.service.js';
 import {
   type AuthenticatedUser,
@@ -40,6 +42,7 @@ export class AuthController {
   }
 
   @Public()
+  @UseGuards(AuthThrottlerGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in and get both tokens' })
@@ -75,6 +78,7 @@ export class AuthController {
     return this.auth.logoutAll(user.id);
   }
 
+  @UseGuards(AuthThrottlerGuard)
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
