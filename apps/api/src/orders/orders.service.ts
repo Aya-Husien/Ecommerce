@@ -1,0 +1,105 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type FindOptionsWhere, Repository } from 'typeorm';
+import { AppException, type ErrorDetail } from '@app/common';
+import type { AuthenticatedUser } from '../auth/current-user.decorator.js';
+import { ProductsService } from '../products/products.service.js';
+import { UserRole } from '../users/user.entity.js';
+import type {
+  CreateOrderDto,
+  CreateOrderItemDto,
+} from './dto/create-order.dto.js';
+import { OrderItem } from './order-item.entity.js';
+import { totalOf } from './order-total.js';
+import { Order } from './order.entity.js';
+
+type PricedItem = Pick<
+  OrderItem,
+  'productId' | 'productName' | 'unitPrice' | 'quantity'
+>;
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(Order) private readonly orders: Repository<Order>,
+    private readonly products: ProductsService,
+  ) {}
+
+  async create(userId: string, dto: CreateOrderDto): Promise<Order> {
+    const items = await this.priceItems(dto.items);
+    const id = await this.save(userId, items);
+    return this.findOne({ id });
+  }
+
+  findOneFor(user: AuthenticatedUser, id: string): Promise<Order> {
+    return this.findOne({ id, ...ownedBy(user) });
+  }
+
+  private async priceItems(items: CreateOrderItemDto[]): Promise<PricedItem[]> {
+    const found = await this.products.findByIds(
+      items.map((item) => item.productId),
+    );
+    const products = new Map(found.map((product) => [product.id, product]));
+
+    const priced: PricedItem[] = [];
+    const missing: ErrorDetail[] = [];
+    for (const [index, { productId, quantity }] of items.entries()) {
+      const product = products.get(productId);
+      if (product) {
+        const { name: productName, price: unitPrice } = product;
+        priced.push({ productId, productName, unitPrice, quantity });
+      } else {
+        missing.push({
+          field: `items.${index}.productId`,
+          message: 'This product does not exist',
+        });
+      }
+    }
+    if (missing.length > 0) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'PRODUCT_NOT_FOUND',
+        'Some products do not exist',
+        missing,
+      );
+    }
+
+    return priced;
+  }
+
+  private save(userId: string, items: PricedItem[]): Promise<string> {
+    return this.dataSource.transaction(async (manager) => {
+      const { identifiers } = await manager.insert(Order, {
+        userId,
+        total: totalOf(items),
+      });
+      const orderId = identifiers[0].id as string;
+      await manager.insert(
+        OrderItem,
+        items.map((item) => ({ ...item, orderId })),
+      );
+      return orderId;
+    });
+  }
+
+  private async findOne(where: FindOptionsWhere<Order>): Promise<Order> {
+    const order = await this.orders.findOne({
+      where,
+      relations: { items: true },
+      order: { items: { productId: 'ASC' } },
+    });
+    if (!order) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'ORDER_NOT_FOUND',
+        'This order does not exist',
+      );
+    }
+    return order;
+  }
+}
+
+function ownedBy(user: AuthenticatedUser): FindOptionsWhere<Order> {
+  return user.role === UserRole.Admin ? {} : { userId: user.id };
+}
