@@ -439,6 +439,11 @@ describe('Auth (e2e)', () => {
       .get('/api/docs-json')
       .expect(200);
 
-    expect(Object.keys(res.body.paths)).toContain('/api/v1/auth/login');
+    const { responses } = res.body.paths['/api/v1/auth/login'].post;
+    expect(Object.keys(responses)).toEqual(['200', 'default']);
+    expect(responses.default.content['application/json'].schema).toEqual({
+      $ref: '#/components/schemas/ErrorResponseDto',
+    });
+    expect(res.body.components.schemas).toHaveProperty('ErrorResponseDto');
   });
 });

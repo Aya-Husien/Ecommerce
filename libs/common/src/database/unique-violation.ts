@@ -11,7 +11,6 @@ export function isUniqueViolation(error: unknown): error is QueryFailedError {
   );
 }
 
-/** Does nothing for any other error, so the caller must rethrow it. */
 export function throwIfDuplicate(
   error: unknown,
   code: string,

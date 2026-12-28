@@ -1,9 +1,7 @@
 import { execSync } from 'node:child_process';
 import { DataSource } from 'typeorm';
 
-/** Runs once before all e2e tests: creates the test database and its tables. */
 export default async function setup(): Promise<void> {
-  // The real name from .env: vitest.config.e2e.ts changes it for the tests only.
   const developmentDatabase = process.env.DB_NAME;
   const testDatabase = `${developmentDatabase}_test`;
 

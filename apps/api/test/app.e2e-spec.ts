@@ -5,7 +5,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 
-describe('AppController (e2e)', () => {
+describe('App (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -18,15 +18,12 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('GET /api/v1 wraps the result in data', () => {
-    return request(app.getHttpServer())
-      .get('/api/v1')
-      .expect(200)
-      .expect({ data: 'Hello World!' });
-  });
+  it('wraps the result in data', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/categories')
+      .expect(200);
 
-  it('GET /api/v1/status returns the status', () => {
-    return request(app.getHttpServer()).get('/api/v1/status').expect(200);
+    expect(res.body).toEqual({ data: expect.any(Array) });
   });
 
   it('GET / without the prefix returns 404', () => {
@@ -49,7 +46,7 @@ describe('AppController (e2e)', () => {
     });
   });
 
-  it.each(['/api/v1/status', '/api/v1/does-not-exist'])(
+  it.each(['/api/v1/categories', '/api/v1/does-not-exist'])(
     'sends the security headers on %s',
     async (path) => {
       const { headers } = await request(app.getHttpServer()).get(path);
@@ -69,7 +66,7 @@ describe('AppController (e2e)', () => {
   );
 
   it('returns a generated X-Request-Id on every response', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/status');
+    const res = await request(app.getHttpServer()).get('/api/v1/categories');
 
     expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });

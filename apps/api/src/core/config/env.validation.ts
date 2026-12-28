@@ -1,6 +1,5 @@
 import Joi from 'joi';
 
-// The migration commands need the database only, so they get no JWT secret.
 export const databaseEnvValidationSchema = Joi.object({
   DB_HOST: Joi.string().hostname().required(),
   DB_PORT: Joi.number().port().required(),
