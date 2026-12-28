@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package inventory.v1;
+
+option java_multiple_files = true;
+option java_package = "com.ecommerce.inventory.v1";
+
+service InventoryService {
+  rpc GetStock(GetStockRequest) returns (GetStockResponse);
+  rpc SetStock(SetStockRequest) returns (SetStockResponse);
+}
+
+message StockItem {
+  string product_id = 1;
+  int32 available = 2;
+}
+
+message GetStockRequest {
+  repeated string product_ids = 1;
+}
+
+message GetStockResponse {
+  repeated StockItem items = 1;
+}
+
+message SetStockRequest {
+  string product_id = 1;
+  int32 available = 2;
+}
+
+message SetStockResponse {
+  StockItem item = 1;
+}
