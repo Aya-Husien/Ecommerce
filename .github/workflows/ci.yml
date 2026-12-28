@@ -66,6 +66,20 @@ jobs:
       - run: npm run migration:run
       - run: npm run test:e2e
 
+  inventory:
+    name: Inventory service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          cache-dependency-path: services/inventory/pom.xml
+      - run: mvn -B -ntp -f services/inventory/pom.xml verify
+
   docker:
     name: Docker images
     runs-on: ubuntu-latest
@@ -82,7 +96,7 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
-          targets: api,migrate
+          targets: api,migrate,inventory
           load: true
           # The api build runs every shared stage, so its cache serves both.
           set: |
@@ -90,8 +104,11 @@ jobs:
             migrate.tags=ecommerce-migrate
             *.cache-from=type=gha
             api.cache-to=type=gha,mode=max
+            inventory.tags=ecommerce-inventory
+            inventory.cache-from=type=gha,scope=inventory
+            inventory.cache-to=type=gha,mode=max,scope=inventory
       - name: Start everything and wait until it is healthy
-        run: docker compose up -d --no-build --wait --wait-timeout 120 api
+        run: docker compose up -d --no-build --wait --wait-timeout 120 api inventory
       - name: Check readiness from outside the container
         run: curl --fail --include http://localhost:3000/api/health/ready
       - name: Show the logs if something failed

@@ -1,6 +1,6 @@
 # Ecommerce
 
-An e-commerce REST API built with NestJS, PostgreSQL, TypeORM and Docker.
+An e-commerce REST API built with NestJS, PostgreSQL, TypeORM and Docker, with a separate inventory service in Java that speaks gRPC.
 
 Customers register, browse products and place orders. Admins manage categories, products and the status of every order.
 
@@ -13,7 +13,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Replace `DB_PASSWORD` and `JWT_ACCESS_SECRET` in `.env` before the first run. Compose starts PostgreSQL, applies the migrations and then starts the API.
+Replace `DB_PASSWORD`, `JWT_ACCESS_SECRET` and `INVENTORY_DB_PASSWORD` in `.env` before the first run. Compose starts the databases, applies the migrations and then starts the API and the inventory service.
 
 | URL | What it is |
 |---|---|
@@ -77,4 +77,7 @@ apps/api/src/
   health/     Liveness and readiness checks
   core/       Configuration, database, file storage and Swagger
 libs/common/  Code shared between applications: errors, responses and logging
+proto/        gRPC contracts shared between services
+services/
+  inventory/  Stock of every product, in Java with its own database
 ```
