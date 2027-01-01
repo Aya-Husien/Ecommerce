@@ -6,6 +6,7 @@ import { buildLoggerOptions } from '@app/common';
 import appConfig from './config/app.config.js';
 import authConfig from './config/auth.config.js';
 import databaseConfig from './config/database.config.js';
+import inventoryConfig from './config/inventory.config.js';
 import storageConfig from './config/storage.config.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { buildTypeOrmOptions } from './database/typeorm.options.js';
@@ -15,7 +16,13 @@ import { buildTypeOrmOptions } from './database/typeorm.options.js';
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      load: [appConfig, authConfig, databaseConfig, storageConfig],
+      load: [
+        appConfig,
+        authConfig,
+        databaseConfig,
+        inventoryConfig,
+        storageConfig,
+      ],
       validationSchema: envValidationSchema,
     }),
     LoggerModule.forRootAsync({

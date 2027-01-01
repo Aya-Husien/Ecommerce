@@ -125,7 +125,7 @@ describe('Products (e2e)', () => {
         updatedAt: expect.any(String),
       });
       const read = await get(`products/${added.body.data.id}`).expect(200);
-      expect(read.body.data).toEqual(added.body.data);
+      expect(read.body.data).toEqual({ ...added.body.data, available: null });
     });
 
     it.each(['0', '0.00', '-5', '1.999', '12345678901', 'abc', 19.99])(
@@ -311,7 +311,7 @@ describe('Products (e2e)', () => {
         price: '25.50',
         updatedAt: expect.any(String),
       });
-      expect(await read()).toEqual(res.body.data);
+      expect(await read()).toEqual({ ...res.body.data, available: null });
       expect(await imageStatus(product.imageUrl)).toBe(200);
     });
 
@@ -360,7 +360,7 @@ describe('Products (e2e)', () => {
       const res = await patch(body).expect(400);
 
       expect(res.body.error.code).toBe(code);
-      expect(await read()).toEqual(product);
+      expect(await read()).toEqual({ ...product, available: null });
     });
 
     it('deletes the image, and accepts doing it again', async () => {
@@ -394,7 +394,7 @@ describe('Products (e2e)', () => {
     it('is for admins only', async () => {
       await send('patch', product.id, customerToken).send({}).expect(403);
       await send('delete', `${product.id}/image`, customerToken).expect(403);
-      expect(await read()).toEqual(product);
+      expect(await read()).toEqual({ ...product, available: null });
     });
   });
 

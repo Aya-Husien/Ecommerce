@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -27,13 +28,17 @@ import { Roles } from '../auth/roles.decorator.js';
 import { StorageService } from '../core/storage/storage.service.js';
 import { ApiDataResponse } from '../core/swagger/api-data-response.decorator.js';
 import { ApiPaginatedResponse } from '../core/swagger/api-paginated-response.decorator.js';
+import { InventoryService } from '../inventory/inventory.service.js';
 import { UserRole } from '../users/user.entity.js';
 import {
   CreateProductDto,
   CreateProductFormDto,
 } from './dto/create-product.dto.js';
 import { ListProductsQueryDto } from './dto/list-products-query.dto.js';
+import { ProductDetailsResponseDto } from './dto/product-details-response.dto.js';
 import { ProductResponseDto } from './dto/product-response.dto.js';
+import { SetStockDto } from './dto/set-stock.dto.js';
+import { StockResponseDto } from './dto/stock-response.dto.js';
 import {
   UpdateProductDto,
   UpdateProductFormDto,
@@ -52,6 +57,7 @@ export class ProductsController {
   constructor(
     private readonly products: ProductsService,
     private readonly storage: StorageService,
+    private readonly inventory: InventoryService,
   ) {}
 
   @Roles(UserRole.Admin)
@@ -84,12 +90,29 @@ export class ProductsController {
 
   @Public()
   @Get(':id')
-  @ApiOperation({ summary: 'Get one product' })
-  @ApiDataResponse(ProductResponseDto)
+  @ApiOperation({ summary: 'Get one product and its stock' })
+  @ApiDataResponse(ProductDetailsResponseDto)
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<ProductResponseDto> {
-    return this.toResponse(await this.products.findById(id));
+  ): Promise<ProductDetailsResponseDto> {
+    const product = this.toResponse(await this.products.findById(id));
+    const available = await this.inventory.findAvailable(id);
+    return ProductDetailsResponseDto.withStock(product, available);
+  }
+
+  @Roles(UserRole.Admin)
+  @Put(':id/stock')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Set the stock of a product (admin only)' })
+  @ApiDataResponse(StockResponseDto)
+  async setStock(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetStockDto,
+  ): Promise<StockResponseDto> {
+    await this.products.findById(id);
+    return {
+      available: await this.inventory.setAvailable(id, dto.available),
+    };
   }
 
   @Roles(UserRole.Admin)
