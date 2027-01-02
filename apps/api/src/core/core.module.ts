@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { LoggerModule } from 'nestjs-pino';
 import { buildLoggerOptions } from '@app/common';
@@ -41,6 +42,7 @@ import { buildTypeOrmOptions } from './database/typeorm.options.js';
         autoLoadEntities: true,
       }),
     }),
+    ScheduleModule.forRoot(),
   ],
 })
 export class CoreModule {}

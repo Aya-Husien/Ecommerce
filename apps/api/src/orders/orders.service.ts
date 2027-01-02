@@ -20,6 +20,7 @@ import { OrderStatusChange } from './order-status-change.entity.js';
 import { totalOf } from './order-total.js';
 import { canChange } from './order-transitions.js';
 import { Order, type OrderStatus } from './order.entity.js';
+import { ReservationsService } from './reservations.service.js';
 
 type PricedItem = Pick<
   OrderItem,
@@ -34,11 +35,13 @@ export class OrdersService {
     @InjectRepository(OrderStatusChange)
     private readonly statusChanges: Repository<OrderStatusChange>,
     private readonly products: ProductsService,
+    private readonly reservations: ReservationsService,
   ) {}
 
   async create(userId: string, dto: CreateOrderDto): Promise<Order> {
     const items = await this.priceItems(dto.items);
-    const id = await this.save(userId, items);
+    const id = await this.reserve(items);
+    await this.save(id, userId, items);
     return this.findOne({ id });
   }
 
@@ -144,18 +147,40 @@ export class OrdersService {
     return priced;
   }
 
-  private save(userId: string, items: PricedItem[]): Promise<string> {
+  private async reserve(items: PricedItem[]): Promise<string> {
+    const { orderId, insufficient } = await this.reservations.reserve(
+      items.map(({ productId, quantity }) => ({ productId, quantity })),
+    );
+    if (insufficient.length > 0) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'INSUFFICIENT_STOCK',
+        'Some products do not have enough stock',
+        insufficient.map(({ productId, available }) => ({
+          field: `items.${items.findIndex((item) => item.productId === productId)}.quantity`,
+          message: `Only ${available} available`,
+        })),
+      );
+    }
+    return orderId;
+  }
+
+  private save(
+    orderId: string,
+    userId: string,
+    items: PricedItem[],
+  ): Promise<void> {
     return this.dataSource.transaction(async (manager) => {
-      const { identifiers } = await manager.insert(Order, {
+      await this.reservations.complete(manager, orderId);
+      await manager.insert(Order, {
+        id: orderId,
         userId,
         total: totalOf(items),
       });
-      const orderId = identifiers[0].id as string;
       await manager.insert(
         OrderItem,
         items.map((item) => ({ ...item, orderId })),
       );
-      return orderId;
     });
   }
 

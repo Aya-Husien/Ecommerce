@@ -1,13 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import {
-  loadPackageDefinition,
-  Server,
-  ServerCredentials,
-  type sendUnaryData,
-  type ServerUnaryCall,
-  type ServiceClientConstructor,
-} from '@grpc/grpc-js';
-import { loadSync } from '@grpc/proto-loader';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -16,53 +7,18 @@ import { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import inventoryConfig from './../src/core/config/inventory.config.js';
 import { Category } from './../src/products/category.entity.js';
 import { Product } from './../src/products/product.entity.js';
 import { UserRole } from './../src/users/user.entity.js';
-
-type Call = ServerUnaryCall<
-  { productIds: string[]; productId: string; available: number },
-  object
->;
-
-const ADDRESS = 'localhost:59191';
-
-const definition = loadPackageDefinition(
-  loadSync('proto/inventory/v1/inventory.proto', { defaults: true }),
-) as unknown as {
-  inventory: { v1: { InventoryService: ServiceClientConstructor } };
-};
+import { FakeInventory } from './fake-inventory.js';
 
 describe('Inventory (e2e)', () => {
   let app: INestApplication<App>;
-  let server: Server | undefined;
+  let inventory: FakeInventory;
   let productId: string;
   let adminToken: string;
-  const stock = new Map<string, number>();
 
-  const startInventory = async ({ answers = true } = {}) => {
-    server = new Server();
-    server.addService(definition.inventory.v1.InventoryService.service, {
-      getStock: ({ request }: Call, reply: sendUnaryData<object>) => {
-        if (!answers) return;
-        const items = request.productIds.map((id) => ({
-          productId: id,
-          available: stock.get(id) ?? 0,
-        }));
-        reply(null, { items });
-      },
-      setStock: ({ request }: Call, reply: sendUnaryData<object>) => {
-        if (!answers) return;
-        stock.set(request.productId, request.available);
-        reply(null, { item: request });
-      },
-    });
-    await new Promise<void>((resolve, reject) =>
-      server!.bindAsync(ADDRESS, ServerCredentials.createInsecure(), (error) =>
-        error ? reject(error) : resolve(),
-      ),
-    );
-  };
   const getProduct = async () =>
     (
       await request(app.getHttpServer())
@@ -76,9 +32,14 @@ describe('Inventory (e2e)', () => {
       .send({ available });
 
   beforeEach(async () => {
+    inventory = new FakeInventory();
+    await inventory.start();
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(inventoryConfig.KEY)
+      .useValue({ url: inventory.url })
+      .compile();
     app = moduleFixture.createNestApplication();
     configureApp(app);
     await app.init();
@@ -103,13 +64,11 @@ describe('Inventory (e2e)', () => {
   });
 
   afterEach(async () => {
-    server?.forceShutdown();
-    server = undefined;
     await app.close();
+    inventory.stop();
   });
 
   it('shows the stock that an admin set, zero included', async () => {
-    await startInventory();
     expect((await getProduct()).available).toBe(0);
 
     const res = await setStock(7).expect(200);
@@ -121,17 +80,17 @@ describe('Inventory (e2e)', () => {
   });
 
   it('rejects an invalid stock and an unknown product', async () => {
-    await startInventory();
-
     for (const available of [-1, 1.5, 1_000_001, '5', null, undefined]) {
       await setStock(available).expect(400);
     }
     const unknown = randomUUID();
     await setStock(1, unknown).expect(404);
-    expect(stock.has(unknown)).toBe(false);
+    expect(inventory.stock.has(unknown)).toBe(false);
   });
 
   it('still shows the product when the inventory is down', async () => {
+    inventory.stop();
+
     expect(await getProduct()).toMatchObject({
       name: 'Phone',
       available: null,
@@ -142,7 +101,7 @@ describe('Inventory (e2e)', () => {
   });
 
   it('stops waiting when the inventory does not answer', async () => {
-    await startInventory({ answers: false });
+    inventory.losesAnswers = true;
     const start = Date.now();
 
     expect((await getProduct()).available).toBeNull();
