@@ -59,7 +59,7 @@ describe('Orders (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(InventoryService)
-      .useValue({ reserve: async () => [] })
+      .useValue({ reserve: async () => [], release: async () => {} })
       .compile();
 
     app = moduleFixture.createNestApplication();

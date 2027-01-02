@@ -36,6 +36,16 @@ export class ReservationsService {
     if (affected !== 1) throw inventoryUnavailable();
   }
 
+  async scheduleRelease(
+    manager: EntityManager,
+    orderId: string,
+  ): Promise<void> {
+    await manager.insert(PendingReservation, {
+      orderId,
+      releaseAt: () => 'now()',
+    });
+  }
+
   @Interval(5000)
   async releaseOverdue(): Promise<void> {
     while (await this.releaseNext());
