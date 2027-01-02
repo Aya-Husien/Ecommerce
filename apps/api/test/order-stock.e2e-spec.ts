@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -22,14 +23,17 @@ describe('Order stock (e2e)', () => {
   let dataSource: DataSource;
   let inventory: FakeInventory;
   let token: string;
+  let otherToken: string;
   let adminToken: string;
   let phoneId: string;
   let caseId: string;
 
-  const place = (phones = 1, cases = 1) =>
+  const placeWithKey = (key: string, phones = 1, cases = 1) =>
+    place(phones, cases).set('Idempotency-Key', key);
+  const place = (phones = 1, cases = 1, buyer = token) =>
     request(app.getHttpServer())
       .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${buyer}`)
       .send({
         items: [
           { productId: phoneId, quantity: phones },
@@ -72,10 +76,10 @@ describe('Order stock (e2e)', () => {
     await users.clear({ cascade: true });
     await categories.clear({ cascade: true });
 
-    const tokenFor = async (role: UserRole) => {
+    const tokenFor = async (role: UserRole, name: string = role) => {
       const { identifiers } = await users.insert({
-        name: role,
-        email: `${role}@example.com`,
+        name,
+        email: `${name}@example.com`,
         passwordHash: 'a-fake-hash',
         role,
       });
@@ -83,6 +87,7 @@ describe('Order stock (e2e)', () => {
       return app.get(JwtService).signAsync({ sub, role });
     };
     token = await tokenFor(UserRole.Customer);
+    otherToken = await tokenFor(UserRole.Customer, 'other');
     adminToken = await tokenFor(UserRole.Admin);
     const category = await categories.insert({
       name: 'Phones',
@@ -233,5 +238,71 @@ describe('Order stock (e2e)', () => {
 
     const order = await dataSource.getRepository(Order).findOneByOrFail({ id });
     expect(order.status).toBe(OrderStatus.Pending);
+  });
+
+  describe('with an Idempotency-Key', () => {
+    it('returns the first order again instead of placing a second one', async () => {
+      const key = randomUUID();
+
+      const first = await placeWithKey(key).expect(201);
+      const second = await placeWithKey(key).expect(201);
+
+      expect(second.body).toEqual(first.body);
+      expect(await countOrders()).toBe(1);
+      expect(inventory.stock.get(phoneId)).toBe(4);
+    });
+
+    it('places one order when the same request arrives many times at once', async () => {
+      inventory.stock.set(phoneId, 20).set(caseId, 20);
+      const key = randomUUID();
+
+      const responses = await Promise.all(
+        Array.from({ length: 8 }, () => placeWithKey(key)),
+      );
+
+      expect(responses.map((res) => res.status)).toEqual(Array(8).fill(201));
+      expect(new Set(responses.map((res) => res.body.data.id)).size).toBe(1);
+      expect(await countOrders()).toBe(1);
+
+      await passOneMinute();
+      await releaseOverdue();
+      expect(inventory.stock.get(phoneId)).toBe(19);
+    });
+
+    it('treats other keys, other customers and no key as new orders', async () => {
+      const key = randomUUID();
+      await placeWithKey(key).expect(201);
+
+      await placeWithKey(randomUUID()).expect(201);
+      await place(1, 1, otherToken).set('Idempotency-Key', key).expect(201);
+      await place().expect(201);
+      await place().expect(201);
+
+      expect(await countOrders()).toBe(5);
+    });
+
+    it('refuses the same key with other items', async () => {
+      const key = randomUUID();
+      await placeWithKey(key, 1).expect(201);
+
+      const res = await placeWithKey(key, 2).expect(422);
+
+      expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+      expect(await countOrders()).toBe(1);
+    });
+
+    it('accepts the same key again after a failure', async () => {
+      const key = randomUUID();
+      await placeWithKey(key, 6).expect(409);
+      inventory.stock.set(phoneId, 6);
+
+      await placeWithKey(key, 6).expect(201);
+    });
+
+    it('refuses a key that is not a UUID', async () => {
+      const res = await placeWithKey('abc').expect(400);
+
+      expect(res.body.error.code).toBe('INVALID_IDEMPOTENCY_KEY');
+    });
   });
 });
