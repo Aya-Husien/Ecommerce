@@ -6,6 +6,7 @@ import {
   ManyToOne,
   OneToMany,
   PrimaryColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../users/user.entity.js';
@@ -20,6 +21,7 @@ export enum OrderStatus {
 }
 
 @Entity('orders')
+@Unique(['userId', 'idempotencyKey'])
 export class Order {
   @PrimaryColumn({ type: 'uuid', default: () => 'uuidv7()' })
   id: string;
@@ -36,6 +38,9 @@ export class Order {
 
   @Column({ type: 'numeric', precision: 18, scale: 2 })
   total: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  idempotencyKey: string | null;
 
   @OneToMany(() => OrderItem, (item) => item.order)
   items: OrderItem[];

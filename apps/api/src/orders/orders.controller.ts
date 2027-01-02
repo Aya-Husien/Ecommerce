@@ -9,7 +9,12 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { CursorResult } from '@app/common';
 import {
   type AuthenticatedUser,
@@ -27,6 +32,7 @@ import {
   OrderSummaryResponseDto,
 } from './dto/order-response.dto.js';
 import { OrderStatusChangeResponseDto } from './dto/order-status-change-response.dto.js';
+import { IdempotencyKey } from './idempotency-key.decorator.js';
 import { OrdersService } from './orders.service.js';
 
 @ApiTags('orders')
@@ -38,12 +44,19 @@ export class OrdersController {
   @Roles(UserRole.Customer)
   @Post()
   @ApiOperation({ summary: 'Place an order (customer only)' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Send the same UUID again to retry without a second order',
+    schema: { type: 'string', format: 'uuid' },
+  })
   @ApiDataResponse(OrderResponseDto, HttpStatus.CREATED)
   async create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateOrderDto,
+    @IdempotencyKey() key?: string,
   ): Promise<OrderResponseDto> {
-    return OrderResponseDto.from(await this.orders.create(user.id, dto));
+    return OrderResponseDto.from(await this.orders.create(user.id, dto, key));
   }
 
   @Get()

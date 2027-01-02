@@ -38,11 +38,22 @@ export class OrdersService {
     private readonly reservations: ReservationsService,
   ) {}
 
-  async create(userId: string, dto: CreateOrderDto): Promise<Order> {
-    const items = await this.priceItems(dto.items);
-    const id = await this.reserve(items);
-    await this.save(id, userId, items);
-    return this.findOne({ id });
+  async create(
+    userId: string,
+    dto: CreateOrderDto,
+    key?: string,
+  ): Promise<Order> {
+    if (!key) return this.place(userId, dto);
+
+    const earlier = await this.findByKey(userId, key, dto);
+    if (earlier) return earlier;
+    try {
+      return await this.place(userId, dto, key);
+    } catch (error) {
+      const winner = await this.findByKey(userId, key, dto);
+      if (winner) return winner;
+      throw error;
+    }
   }
 
   findOneFor(user: AuthenticatedUser, id: string): Promise<Order> {
@@ -118,6 +129,37 @@ export class OrdersService {
     });
   }
 
+  private async place(
+    userId: string,
+    dto: CreateOrderDto,
+    key?: string,
+  ): Promise<Order> {
+    const items = await this.priceItems(dto.items);
+    const id = await this.reserve(items);
+    await this.save(id, userId, items, key);
+    return this.findOne({ id });
+  }
+
+  private async findByKey(
+    userId: string,
+    idempotencyKey: string,
+    dto: CreateOrderDto,
+  ): Promise<Order | null> {
+    const order = await this.orders.findOne({
+      where: { userId, idempotencyKey },
+      relations: { items: true },
+      order: { items: { productId: 'ASC' } },
+    });
+    if (order && !hasSameItems(order, dto)) {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'IDEMPOTENCY_KEY_REUSED',
+        'This Idempotency-Key was already used for an order with other items',
+      );
+    }
+    return order;
+  }
+
   private async priceItems(items: CreateOrderItemDto[]): Promise<PricedItem[]> {
     const found = await this.products.findByIds(
       items.map((item) => item.productId),
@@ -172,6 +214,7 @@ export class OrdersService {
     orderId: string,
     userId: string,
     items: PricedItem[],
+    idempotencyKey?: string,
   ): Promise<void> {
     return this.dataSource.transaction(async (manager) => {
       await this.reservations.complete(manager, orderId);
@@ -179,6 +222,7 @@ export class OrdersService {
         id: orderId,
         userId,
         total: totalOf(items),
+        idempotencyKey,
       });
       await manager.insert(
         OrderItem,
@@ -200,6 +244,18 @@ export class OrdersService {
 
 function ownedBy(user: AuthenticatedUser): FindOptionsWhere<Order> {
   return user.role === UserRole.Admin ? {} : { userId: user.id };
+}
+
+function hasSameItems(order: Order, dto: CreateOrderDto): boolean {
+  const quantities = new Map(
+    dto.items.map(({ productId, quantity }) => [productId, quantity]),
+  );
+  return (
+    order.items.length === quantities.size &&
+    order.items.every(
+      (item) => quantities.get(item.productId) === item.quantity,
+    )
+  );
 }
 
 function orderNotFound(): AppException {
