@@ -19,7 +19,7 @@ import { OrderItem } from './order-item.entity.js';
 import { OrderStatusChange } from './order-status-change.entity.js';
 import { totalOf } from './order-total.js';
 import { canChange } from './order-transitions.js';
-import { Order, type OrderStatus } from './order.entity.js';
+import { Order, OrderStatus } from './order.entity.js';
 import { ReservationsService } from './reservations.service.js';
 
 type PricedItem = Pick<
@@ -94,6 +94,9 @@ export class OrdersService {
         toStatus: status,
         changedById: adminId,
       });
+      if (status === OrderStatus.Cancelled) {
+        await this.reservations.scheduleRelease(manager, id);
+      }
     });
     return this.findOne({ id });
   }

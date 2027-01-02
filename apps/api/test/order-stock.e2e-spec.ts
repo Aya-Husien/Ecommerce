@@ -9,7 +9,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import inventoryConfig from './../src/core/config/inventory.config.js';
 import { OrderItem } from './../src/orders/order-item.entity.js';
-import { Order } from './../src/orders/order.entity.js';
+import { Order, OrderStatus } from './../src/orders/order.entity.js';
 import { PendingReservation } from './../src/orders/pending-reservation.entity.js';
 import { ReservationsService } from './../src/orders/reservations.service.js';
 import { Category } from './../src/products/category.entity.js';
@@ -22,6 +22,7 @@ describe('Order stock (e2e)', () => {
   let dataSource: DataSource;
   let inventory: FakeInventory;
   let token: string;
+  let adminToken: string;
   let phoneId: string;
   let caseId: string;
 
@@ -35,6 +36,11 @@ describe('Order stock (e2e)', () => {
           { productId: caseId, quantity: cases },
         ],
       });
+  const changeStatus = (id: string, status: OrderStatus) =>
+    request(app.getHttpServer())
+      .patch(`/api/v1/orders/${id}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status });
   const countOrders = () => dataSource.getRepository(Order).count();
   const countPending = () =>
     dataSource.getRepository(PendingReservation).count();
@@ -66,16 +72,18 @@ describe('Order stock (e2e)', () => {
     await users.clear({ cascade: true });
     await categories.clear({ cascade: true });
 
-    const user = await users.insert({
-      name: 'buyer',
-      email: 'buyer@example.com',
-      passwordHash: 'a-fake-hash',
-      role: UserRole.Customer,
-    });
-    token = await app.get(JwtService).signAsync({
-      sub: user.identifiers[0].id,
-      role: UserRole.Customer,
-    });
+    const tokenFor = async (role: UserRole) => {
+      const { identifiers } = await users.insert({
+        name: role,
+        email: `${role}@example.com`,
+        passwordHash: 'a-fake-hash',
+        role,
+      });
+      const sub = identifiers[0].id as string;
+      return app.get(JwtService).signAsync({ sub, role });
+    };
+    token = await tokenFor(UserRole.Customer);
+    adminToken = await tokenFor(UserRole.Admin);
     const category = await categories.insert({
       name: 'Phones',
       slug: 'phones',
@@ -181,5 +189,49 @@ describe('Order stock (e2e)', () => {
 
     expect(await countOrders()).toBe(0);
     expect(inventory.stock.get(phoneId)).toBe(5);
+  });
+
+  it('gives back the stock of a cancelled order, only once', async () => {
+    const { id } = (await place(2, 3).expect(201)).body.data;
+    await changeStatus(id, OrderStatus.Confirmed).expect(200);
+    await releaseOverdue();
+    expect(inventory.stock.get(phoneId)).toBe(3);
+
+    await changeStatus(id, OrderStatus.Cancelled).expect(200);
+    await releaseOverdue();
+    expect(inventory.stock.get(phoneId)).toBe(5);
+    expect(inventory.stock.get(caseId)).toBe(5);
+    expect(await countPending()).toBe(0);
+
+    await changeStatus(id, OrderStatus.Cancelled).expect(409);
+    expect(await countPending()).toBe(0);
+  });
+
+  it('cancels an order while the inventory is down', async () => {
+    const { id } = (await place().expect(201)).body.data;
+    inventory.stop();
+
+    const res = await changeStatus(id, OrderStatus.Cancelled).expect(200);
+
+    expect(res.body.data.status).toBe('cancelled');
+    await expect(releaseOverdue()).rejects.toThrow();
+    expect(await countPending()).toBe(1);
+
+    await inventory.start();
+    await vi.waitFor(releaseOverdue, { timeout: 15_000, interval: 200 });
+    expect(inventory.stock.get(phoneId)).toBe(5);
+  }, 30_000);
+
+  it('does not cancel the order when the release cannot be recorded', async () => {
+    const { id } = (await place().expect(201)).body.data;
+    vi.spyOn(
+      app.get(ReservationsService),
+      'scheduleRelease',
+    ).mockRejectedValueOnce(new Error('refused'));
+
+    await changeStatus(id, OrderStatus.Cancelled).expect(500);
+
+    const order = await dataSource.getRepository(Order).findOneByOrFail({ id });
+    expect(order.status).toBe(OrderStatus.Pending);
   });
 });
