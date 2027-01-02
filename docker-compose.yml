@@ -50,6 +50,7 @@ services:
       JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-15}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
       UPLOADS_DIR: /app/uploads
+      INVENTORY_URL: inventory:9090
     volumes:
       - uploads_data:/app/uploads
     ports:

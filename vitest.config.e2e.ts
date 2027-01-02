@@ -20,6 +20,7 @@ export default defineConfig({
     env: {
       LOG_LEVEL: 'silent',
       DB_NAME: testDatabase,
+      INVENTORY_URL: 'localhost:59191',
       UPLOADS_DIR: join(tmpdir(), 'ecommerce-e2e-uploads'),
       JWT_ACCESS_SECRET: 'a-secret-that-only-the-e2e-tests-use',
     },

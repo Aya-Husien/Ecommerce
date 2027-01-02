@@ -1,0 +1,185 @@
+import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { DataSource } from 'typeorm';
+import { AppModule } from './../src/app.module.js';
+import { configureApp } from './../src/app.setup.js';
+import inventoryConfig from './../src/core/config/inventory.config.js';
+import { OrderItem } from './../src/orders/order-item.entity.js';
+import { Order } from './../src/orders/order.entity.js';
+import { PendingReservation } from './../src/orders/pending-reservation.entity.js';
+import { ReservationsService } from './../src/orders/reservations.service.js';
+import { Category } from './../src/products/category.entity.js';
+import { Product } from './../src/products/product.entity.js';
+import { User, UserRole } from './../src/users/user.entity.js';
+import { FakeInventory } from './fake-inventory.js';
+
+describe('Order stock (e2e)', () => {
+  let app: INestApplication<App>;
+  let dataSource: DataSource;
+  let inventory: FakeInventory;
+  let token: string;
+  let phoneId: string;
+  let caseId: string;
+
+  const place = (phones = 1, cases = 1) =>
+    request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        items: [
+          { productId: phoneId, quantity: phones },
+          { productId: caseId, quantity: cases },
+        ],
+      });
+  const countOrders = () => dataSource.getRepository(Order).count();
+  const countPending = () =>
+    dataSource.getRepository(PendingReservation).count();
+  const releaseOverdue = () => app.get(ReservationsService).releaseOverdue();
+  const passOneMinute = () =>
+    dataSource.query(
+      `UPDATE pending_reservations SET release_at = release_at - interval '1 minute'`,
+    );
+
+  beforeEach(async () => {
+    inventory = new FakeInventory();
+    await inventory.start();
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(inventoryConfig.KEY)
+      .useValue({ url: inventory.url })
+      .compile();
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+    const scheduler = app.get(SchedulerRegistry);
+    scheduler.getIntervals().forEach((name) => scheduler.deleteInterval(name));
+
+    dataSource = app.get(DataSource);
+    const users = dataSource.getRepository(User);
+    const categories = dataSource.getRepository(Category);
+    await dataSource.getRepository(PendingReservation).clear();
+    await users.clear({ cascade: true });
+    await categories.clear({ cascade: true });
+
+    const user = await users.insert({
+      name: 'buyer',
+      email: 'buyer@example.com',
+      passwordHash: 'a-fake-hash',
+      role: UserRole.Customer,
+    });
+    token = await app.get(JwtService).signAsync({
+      sub: user.identifiers[0].id,
+      role: UserRole.Customer,
+    });
+    const category = await categories.insert({
+      name: 'Phones',
+      slug: 'phones',
+    });
+    const categoryId = category.identifiers[0].id as string;
+    const added = await dataSource.getRepository(Product).insert([
+      { name: 'Phone', description: '', price: '100.00', categoryId },
+      { name: 'Case', description: '', price: '5.00', categoryId },
+    ]);
+    [phoneId, caseId] = added.identifiers.map(({ id }) => id as string);
+    inventory.stock.set(phoneId, 5).set(caseId, 5);
+  });
+
+  afterEach(async () => {
+    await app.close();
+    inventory.stop();
+  });
+
+  it('reserves the stock under the id of the order', async () => {
+    const res = await place(2, 3).expect(201);
+
+    expect([...inventory.reserved.keys()]).toEqual([res.body.data.id]);
+    expect(inventory.stock.get(phoneId)).toBe(3);
+    expect(inventory.stock.get(caseId)).toBe(2);
+
+    await passOneMinute();
+    await releaseOverdue();
+    expect(inventory.stock.get(phoneId)).toBe(3);
+  });
+
+  it('names every product without enough stock and saves nothing', async () => {
+    const res = await place(1, 6).expect(409);
+
+    expect(res.body.error).toMatchObject({
+      code: 'INSUFFICIENT_STOCK',
+      details: [{ field: 'items.1.quantity', message: 'Only 5 available' }],
+    });
+    expect(inventory.stock.get(phoneId)).toBe(5);
+    expect(await countOrders()).toBe(0);
+    expect(await countPending()).toBe(0);
+  });
+
+  it('refuses the order when the inventory is down', async () => {
+    inventory.stop();
+
+    const res = await place().expect(503);
+
+    expect(res.body.error.code).toBe('INVENTORY_UNAVAILABLE');
+    expect(await countOrders()).toBe(0);
+  });
+
+  it('gives back the stock of a lost answer, once the inventory is back', async () => {
+    inventory.losesAnswers = true;
+    await place().expect(503);
+    expect(inventory.stock.get(phoneId)).toBe(4);
+
+    await releaseOverdue();
+    expect(inventory.stock.get(phoneId)).toBe(4);
+
+    inventory.stop();
+    await passOneMinute();
+    await expect(releaseOverdue()).rejects.toThrow();
+    expect(await countPending()).toBe(1);
+
+    inventory.losesAnswers = false;
+    await inventory.start();
+    await vi.waitFor(releaseOverdue, { timeout: 15_000, interval: 200 });
+    expect(inventory.stock.get(phoneId)).toBe(5);
+    expect(await countPending()).toBe(0);
+  }, 30_000);
+
+  it('gives back the stock when saving the order fails', async () => {
+    const trigger = `CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT ON order_items
+      FOR EACH ROW EXECUTE FUNCTION refuse()`;
+    await dataSource.query(trigger);
+    try {
+      await place().expect(500);
+    } finally {
+      await dataSource.query('DROP FUNCTION refuse CASCADE');
+    }
+    expect(await countOrders()).toBe(0);
+    expect(await dataSource.getRepository(OrderItem).count()).toBe(0);
+    expect(inventory.stock.get(phoneId)).toBe(4);
+
+    await passOneMinute();
+    await releaseOverdue();
+    expect(inventory.stock.get(phoneId)).toBe(5);
+  });
+
+  it('does not save an order whose stock was already given back', async () => {
+    const reservations = app.get(ReservationsService);
+    const reserve = reservations.reserve.bind(reservations);
+    vi.spyOn(reservations, 'reserve').mockImplementationOnce(async (items) => {
+      const result = await reserve(items);
+      await passOneMinute();
+      await releaseOverdue();
+      return result;
+    });
+
+    await place().expect(503);
+
+    expect(await countOrders()).toBe(0);
+    expect(inventory.stock.get(phoneId)).toBe(5);
+  });
+});

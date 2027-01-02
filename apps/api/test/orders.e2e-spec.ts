@@ -7,6 +7,7 @@ import { App } from 'supertest/types.js';
 import { DataSource, Repository } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { InventoryService } from './../src/inventory/inventory.service.js';
 import { OrderItem } from './../src/orders/order-item.entity.js';
 import { Order, OrderStatus } from './../src/orders/order.entity.js';
 import { Category } from './../src/products/category.entity.js';
@@ -56,7 +57,10 @@ describe('Orders (e2e)', () => {
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(InventoryService)
+      .useValue({ reserve: async () => [] })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     configureApp(app);

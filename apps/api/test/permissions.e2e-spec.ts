@@ -52,6 +52,7 @@ const permissions: Record<string, Statuses> = {
   'GET /api/v1/products/{id}': everyone(404),
   'POST /api/v1/products': adminOnly(400),
   'PATCH /api/v1/products/{id}': adminOnly(400),
+  'PUT /api/v1/products/{id}/stock': adminOnly(400),
   'DELETE /api/v1/products/{id}/image': adminOnly(404),
 
   'GET /api/v1/orders': loggedIn(200),
@@ -79,7 +80,7 @@ describe('Permissions (e2e)', () => {
   const statusOf = async (route: string, token?: string): Promise<number> => {
     const [method, path] = route.replace('{id}', randomUUID()).split(' ');
     const req = request(app.getHttpServer())[
-      method.toLowerCase() as 'get' | 'post' | 'patch' | 'delete'
+      method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'
     ](path);
     if (token) req.set('Authorization', `Bearer ${token}`);
     return (await (method === 'GET' ? req : req.send({}))).status;

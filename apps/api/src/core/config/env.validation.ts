@@ -22,4 +22,6 @@ export const envValidationSchema = databaseEnvValidationSchema.append({
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().positive().default(7),
 
   UPLOADS_DIR: Joi.string().default('uploads'),
+
+  INVENTORY_URL: Joi.string().default('localhost:9090'),
 });
